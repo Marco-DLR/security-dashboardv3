@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yankuilotl.local/schemas/agent-health.schema.json",
+  "title": "Yankuilotl Agent Health",
+  "description": "Estado periódico del agente y sus fuentes locales.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "agent_id", "reported_at", "agent_version", "status", "sources"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "agent_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "reported_at": { "type": "string", "format": "date-time" },
+    "agent_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "status": { "type": "string", "enum": ["healthy", "degraded", "offline"] },
+    "queue_depth": { "type": "integer", "minimum": 0 },
+    "dropped_events": { "type": "integer", "minimum": 0 },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source_id", "status", "lines_read", "events_parsed", "parse_errors"],
+        "properties": {
+          "source_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "status": { "type": "string", "enum": ["healthy", "degraded", "unavailable"] },
+          "last_event_at": { "type": ["string", "null"], "format": "date-time" },
+          "lines_read": { "type": "integer", "minimum": 0 },
+          "events_parsed": { "type": "integer", "minimum": 0 },
+          "parse_errors": { "type": "integer", "minimum": 0 },
+          "ingest_lag_seconds": { "type": ["number", "null"], "minimum": 0 },
+          "message": { "type": ["string", "null"], "maxLength": 1024 }
+        }
+      }
+    }
+  }
+}

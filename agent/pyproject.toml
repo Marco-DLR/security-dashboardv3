@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yankuilotl-agent"
+version = "0.1.0"
+description = "Agente local de recolección de logs de seguridad"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+yankuilotl-agent = "yankuilotl_agent.main:main"
+
+[tool.setuptools.packages.find]
+where = ["."]

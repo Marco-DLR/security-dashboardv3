@@ -1,0 +1,7 @@
+[hub]
+poll_interval_seconds = 5
+request_timeout_seconds = 10
+
+[agents.StagingYankuilotlMV]
+base_url = "https://sstg.tail5cb3d8.ts.net:9081"
+token_env = "YANKUILOTL_AGENT_TOKEN_STAGING"

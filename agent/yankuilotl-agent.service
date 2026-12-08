@@ -1,0 +1,31 @@
+[Unit]
+Description=Yankuilotl Security Log Agent
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=yankuilotl-agent
+Group=yankuilotl-agent
+EnvironmentFile=/etc/yankuilotl-agent/agent.env
+WorkingDirectory=/opt/yankuilotl-agent
+ExecStart=/usr/bin/python3 -m yankuilotl_agent.main --config /etc/yankuilotl-agent/agent.toml
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+StateDirectory=yankuilotl-agent
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

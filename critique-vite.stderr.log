@@ -1,0 +1,24 @@
+11:44:01 a.m. [vite] http proxy error: /readyz
+Error: connect ECONNREFUSED 127.0.0.1:8080
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)
+11:44:01 a.m. [vite] http proxy error: /api/v1/agents
+Error: connect ECONNREFUSED 127.0.0.1:8080
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)
+11:44:01 a.m. [vite] http proxy error: /api/v1/events?limit=100
+Error: connect ECONNREFUSED 127.0.0.1:8080
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)
+11:44:01 a.m. [vite] http proxy error: /api/v1/reports/summary
+Error: connect ECONNREFUSED 127.0.0.1:8080
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)
+11:44:01 a.m. [vite] http proxy error: /readyz
+Error: connect ECONNREFUSED 127.0.0.1:8080
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)
+11:44:01 a.m. [vite] http proxy error: /api/v1/agents
+Error: connect ECONNREFUSED 127.0.0.1:8080
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)
+11:44:01 a.m. [vite] http proxy error: /api/v1/events?limit=100
+Error: connect ECONNREFUSED 127.0.0.1:8080
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)
+11:44:01 a.m. [vite] http proxy error: /api/v1/reports/summary
+Error: connect ECONNREFUSED 127.0.0.1:8080
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)

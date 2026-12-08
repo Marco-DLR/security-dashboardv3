@@ -1,0 +1,12 @@
+[hub]
+poll_interval_seconds = 5
+request_timeout_seconds = 10
+# Define YANKUILOTL_DATABASE_URL en el entorno del servicio.
+
+[agents.web-01]
+base_url = "https://web-01.tailnet-name.ts.net:9081"
+token_env = "YANKUILOTL_AGENT_TOKEN_WEB_01"
+
+[agents.sensor-02]
+base_url = "https://sensor-02.tailnet-name.ts.net:9081"
+token_env = "YANKUILOTL_AGENT_TOKEN_SENSOR_02"

@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*.sqlite3
+*.db
+*.sql
+*.dump
+venv/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+*.egg-info/
+
+# Frontend build and dependencies
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Logs and generated agent packages may contain sensitive data
+logs/
+agent/releases/
+
+# Local credentials/configuration
+.env
+.env.*
+!.env.example
+agent/agent.toml
+agent/agent.env
+agent/agent.staging.toml
+agent/agent.staging.env
+hub/hub.toml
+hub/hub.staging.toml
+hub/hub.local.toml
+
+# Private keys and local TLS material
+*.key
+*.pem
+*.p12
+*.pfx
+agent/*.crt

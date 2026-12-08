@@ -1,0 +1,26 @@
+[agent]
+agent_id = "web-01"
+hostname = "web-01"
+bind_host = "0.0.0.0"
+port = 9081
+database_path = "/var/lib/yankuilotl-agent/agent.sqlite3"
+poll_interval_seconds = 2
+max_file_bytes = 52428800
+max_queue_events = 100000
+tls_cert = "/etc/yankuilotl-agent/agent.crt"
+tls_key = "/etc/yankuilotl-agent/agent.key"
+# Define el token en YANKUILOTL_AGENT_TOKEN mediante EnvironmentFile protegido.
+
+[[sources]]
+source_id = "suricata-eve"
+kind = "network"
+product = "suricata"
+path = "/var/log/suricata/eve.json"
+format = "suricata_eve"
+
+[[sources]]
+source_id = "crowdsec-alerts"
+kind = "network"
+product = "crowdsec"
+path = "/var/log/crowdsec/alerts.json"
+format = "crowdsec_json"

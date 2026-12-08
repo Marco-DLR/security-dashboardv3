@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yankuilotl.local/schemas/security-event.schema.json",
+  "title": "Yankuilotl Security Event",
+  "description": "Contrato versionado para eventos normalizados recibidos por el hub central.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "event_id", "observed_at", "collected_at", "host", "source", "event_type", "attributes"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "event_id": { "type": "string", "format": "uuid" },
+    "observed_at": { "type": ["string", "null"], "format": "date-time" },
+    "collected_at": { "type": "string", "format": "date-time" },
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host_id", "hostname"],
+      "properties": {
+        "host_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "hostname": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "tailscale_ip": { "type": ["string", "null"] },
+        "environment": { "type": ["string", "null"], "maxLength": 128 }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "product"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["network", "auth", "system", "web", "firewall", "dns", "telemetry", "threat_intel", "unknown"] },
+        "product": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "stream": { "type": ["string", "null"], "maxLength": 128 }
+      }
+    },
+    "event_type": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "severity": { "type": ["integer", "null"], "minimum": 0, "maximum": 10 },
+    "src_ip": { "type": ["string", "null"] },
+    "src_port": { "type": ["integer", "null"], "minimum": 0, "maximum": 65535 },
+    "dest_ip": { "type": ["string", "null"] },
+    "dest_port": { "type": ["integer", "null"], "minimum": 0, "maximum": 65535 },
+    "protocol": { "type": ["string", "null"], "maxLength": 32 },
+    "rule_id": { "type": ["string", "null"], "maxLength": 128 },
+    "rule_name": { "type": ["string", "null"], "maxLength": 512 },
+    "attributes": { "type": "object", "description": "Campos específicos de la fuente ya normalizados; no incluir secretos." }
+  }
+}

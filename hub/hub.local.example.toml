@@ -1,0 +1,6 @@
+[hub]
+poll_interval_seconds = 5
+request_timeout_seconds = 10
+
+# Sin agentes configurados: útil para iniciar y revisar el hub/web localmente.
+# Para integrar nodos, usa una copia protegida de hub.example.toml y tokens individuales.
