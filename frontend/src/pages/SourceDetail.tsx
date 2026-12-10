@@ -1,5 +1,6 @@
 import { CircleDashed, ListChecks, Target } from 'lucide-react';
 import { MonthlyReport } from '../components/MonthlyReport';
+import { HostMonthlyReport } from '../components/HostMonthlyReport';
 import type { PlannedSource } from '../data/sources';
 import type { AgentHealth, ReportSummary, SecurityEvent } from '../types';
 
@@ -273,7 +274,7 @@ function TelemetryOverview({ source, agents, summary }: { source: PlannedSource;
   </>;
 }
 
-export function SourceDetail({ source, agents = [], events = [], summary }: { source: PlannedSource; agents?: AgentHealth[]; events?: SecurityEvent[]; summary?: ReportSummary }) {
+export function SourceDetail({ source, agents = [], events = [], summary, demoMode = false }: { source: PlannedSource; agents?: AgentHealth[]; events?: SecurityEvent[]; summary?: ReportSummary; demoMode?: boolean }) {
   const Icon = source.icon;
   const available = source.implementationAvailable === true;
 
@@ -283,7 +284,8 @@ export function SourceDetail({ source, agents = [], events = [], summary }: { so
       <div className="range-chip"><CircleDashed size={15} /><span>{available ? 'Disponible para configurar' : 'Por implementar'}</span></div>
     </section>
 
-    <MonthlyReport sectionId={source.id} title={`Reporte mensual · ${source.title}`} />
+    <MonthlyReport sectionId={source.id} title={`Reporte de sección · ${source.title}`} demoMode={demoMode} />
+    <HostMonthlyReport sectionId={source.id} sectionTitle={`Reporte de ${source.title} por servidor`} hosts={agents} demoMode={demoMode} />
 
     <section className="integration-status panel" aria-label="Estado de la integración">
       <span className="integration-status-icon"><Icon size={21} /></span>

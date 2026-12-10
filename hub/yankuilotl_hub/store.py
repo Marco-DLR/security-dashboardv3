@@ -155,8 +155,14 @@ def initialize(database_url: str, agent_ids: tuple[str, ...]) -> None:
             db.execute("INSERT INTO agent_cursors(agent_id) VALUES(%s) ON CONFLICT(agent_id) DO NOTHING", (agent_id,))
 
 
+def _monthly_report_storage_scope(section_id: str, host_id: str | None) -> str:
+    if host_id is None:
+        return section_id
+    return f"host:{host_id}" if section_id == "general" else f"host:{host_id}:section:{section_id}"
+
+
 def get_monthly_report(database_url: str, section_id: str, period: str, *, host_id: str | None = None) -> dict[str, Any] | None:
-    storage_scope = f"host:{host_id}" if host_id is not None else section_id
+    storage_scope = _monthly_report_storage_scope(section_id, host_id)
     with connect(database_url) as db:
         row = db.execute("SELECT report FROM monthly_reports WHERE section_id=%s AND period=%s", (storage_scope, period)).fetchone()
     if not row:
@@ -168,7 +174,7 @@ def get_monthly_report(database_url: str, section_id: str, period: str, *, host_
 def generate_monthly_report(database_url: str, section_id: str, period: str, *, host_id: str | None = None) -> dict[str, Any]:
     from datetime import date
 
-    if host_id is None and section_id not in REPORT_SECTIONS:
+    if section_id not in REPORT_SECTIONS:
         raise ValueError("Sección de reporte desconocida")
     if host_id is not None and (not host_id or len(host_id) > 128):
         raise ValueError("ID de servidor inválido")
@@ -182,13 +188,13 @@ def generate_monthly_report(database_url: str, section_id: str, period: str, *, 
     end_date = date(year + (month == 12), 1 if month == 12 else month + 1, 1)
     start_at = datetime(start_date.year, start_date.month, start_date.day, tzinfo=timezone.utc)
     end_at = datetime(end_date.year, end_date.month, end_date.day, tzinfo=timezone.utc)
-    title, kinds = ("Reporte mensual", None) if host_id is not None else REPORT_SECTIONS[section_id]
+    title, kinds = REPORT_SECTIONS[section_id]
     conditions = ["observed_at >= %s", "observed_at < %s"]
     params: list[Any] = [start_at, end_at]
     if host_id is not None:
         conditions.append("host_id = %s")
         params.append(host_id)
-    elif section_id == "firewall":
+    if section_id == "firewall":
         conditions.append("(source_kind='firewall' OR source_stream IN ('crowdsec-config','crowdsec-acquis-config','crowdsec-collections','crowdsec-parsers','crowdsec-data'))")
     elif section_id == "authentication":
         conditions.append("source_stream IN ('linux-auth','linux-syslog')")
@@ -209,7 +215,8 @@ def generate_monthly_report(database_url: str, section_id: str, period: str, *, 
             if registered is None:
                 raise ValueError("El servidor no está registrado en el hub")
             latest_name = db.execute("SELECT hostname FROM security_events WHERE host_id=%s ORDER BY observed_at DESC NULLS LAST, ingest_id DESC LIMIT 1", (host_id,)).fetchone()
-            title = f"Reporte mensual · {(latest_name['hostname'] if latest_name else host_id)}"
+            hostname = latest_name['hostname'] if latest_name else host_id
+            title = f"Reporte mensual · {hostname}" if section_id == "general" else f"{title} · {hostname}"
         totals = db.execute(f"""SELECT count(*) AS events, count(DISTINCT host_id) AS hosts,
             count(*) FILTER (WHERE event_type IN ('alert','crowdsec_alert','crowdsec_engine_error','authentication_failure','privilege_escalation','service_error','web_http_error','web_server_error','nginx_bouncer_block','dns_error')) AS security_alerts,
             count(*) FILTER (WHERE severity=1) AS critical_events FROM security_events WHERE {where_sql}""", params).fetchone()
@@ -225,7 +232,7 @@ def generate_monthly_report(database_url: str, section_id: str, period: str, *, 
         product_rows = db.execute(f"SELECT source_product, count(*) AS count FROM security_events WHERE {where_sql} GROUP BY source_product ORDER BY count DESC, source_product LIMIT 10", params).fetchall()
     generated_at = datetime.now(timezone.utc)
     report = {
-        "section_id": "host" if host_id is not None else section_id, "title": title, "period": period,
+        "section_id": section_id, "title": title, "period": period,
         "starts_at": start_at.isoformat(), "ends_at": end_at.isoformat(),
         "generated_at": generated_at.isoformat(),
         "events": int(totals["events"]), "hosts": int(totals["hosts"]),
@@ -245,7 +252,7 @@ def generate_monthly_report(database_url: str, section_id: str, period: str, *, 
     }
     if host_id is not None:
         report["host_id"] = host_id
-    storage_scope = f"host:{host_id}" if host_id is not None else section_id
+    storage_scope = _monthly_report_storage_scope(section_id, host_id)
     with connect(database_url) as db:
         db.execute("""INSERT INTO monthly_reports(section_id,period,generated_at,report) VALUES(%s,%s,%s,%s)
             ON CONFLICT(section_id,period) DO UPDATE SET generated_at=excluded.generated_at,report=excluded.report""",

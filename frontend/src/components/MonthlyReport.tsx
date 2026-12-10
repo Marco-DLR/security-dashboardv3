@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, FileText, Printer, RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import type { MonthlyReport } from '../types';
@@ -17,7 +17,8 @@ function titleCase(value: string) {
 }
 
 export function MonthlyReport({ sectionId, title, hostId, demoMode = false }: { sectionId: string; title: string; hostId?: string; demoMode?: boolean }) {
-  const reportKey = hostId ? `host-${hostId}` : sectionId;
+  const reportKey = hostId ? `host-${hostId}-${sectionId}` : sectionId;
+  const panelRef = useRef<HTMLElement>(null);
   const [period, setPeriod] = useState(currentMonth);
   const [report, setReport] = useState<MonthlyReport | null>(null);
   const [loading, setLoading] = useState(false);
@@ -35,7 +36,7 @@ export function MonthlyReport({ sectionId, title, hostId, demoMode = false }: { 
     setError('');
     setNotice('');
     try {
-      const saved = hostId ? await api.hostMonthlyReport(hostId, period, signal) : await api.monthlyReport(sectionId, period, signal);
+      const saved = hostId ? await api.hostMonthlyReport(hostId, period, signal, sectionId) : await api.monthlyReport(sectionId, period, signal);
       setReport(saved);
       if (!saved) setNotice('Todavía no existe un reporte guardado para este mes.');
     } catch (cause) {
@@ -58,7 +59,7 @@ export function MonthlyReport({ sectionId, title, hostId, demoMode = false }: { 
     setError('');
     setNotice('');
     try {
-      setReport(hostId ? await api.generateHostMonthlyReport(hostId, period) : await api.generateMonthlyReport(sectionId, period));
+      setReport(hostId ? await api.generateHostMonthlyReport(hostId, period, sectionId) : await api.generateMonthlyReport(sectionId, period));
       setNotice('Reporte mensual generado y guardado.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No se pudo generar el reporte.');
@@ -73,19 +74,28 @@ export function MonthlyReport({ sectionId, title, hostId, demoMode = false }: { 
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `yankuilotl-${hostId ? `host-${hostId}` : sectionId}-${period}.json`;
+    anchor.download = `yankuilotl-${hostId ? `host-${hostId}-${sectionId}` : sectionId}-${period}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
   }
 
-  return <section className="monthly-report-panel panel" aria-labelledby={`monthly-report-${reportKey}`}>
+  function printReport() {
+    const panel = panelRef.current;
+    if (!panel) return;
+    panel.classList.add('monthly-report-print-target');
+    window.addEventListener('afterprint', () => panel.classList.remove('monthly-report-print-target'), { once: true });
+    window.print();
+  }
+
+  return <section ref={panelRef} className="monthly-report-panel panel" data-monthly-report={reportKey} aria-labelledby={`monthly-report-${reportKey}`}>
+    <div className="monthly-report-print-brand" aria-hidden="true"><img src="/yankuilotl-mark.png" alt="" /><div><strong>YANKUILOTL SOC</strong><span>Centro de monitoreo de seguridad</span></div><span className="monthly-report-print-kind">REPORTE MENSUAL</span></div>
     <div className="monthly-report-heading"><div><span className="report-icon"><FileText size={18} /></span><div><h2 id={`monthly-report-${reportKey}`}>{title}</h2><p>{hostId ? `Eventos registrados para ${report?.host_id ?? hostId} · mes natural · zona horaria UTC` : 'Reporte del mes natural · zona horaria UTC'}</p></div></div>
       <label>Mes <input type="month" value={period} onChange={(event) => setPeriod(event.target.value)} /></label>
     </div>
     <div className="monthly-report-actions">
       <button className="button-primary" onClick={() => void generate()} disabled={demoMode || generating || loading || !period}><FileText size={15} />{generating ? 'Generando…' : report ? 'Regenerar reporte' : 'Generar reporte'}</button>
       <button className="button-secondary" onClick={() => void load()} disabled={demoMode || loading || generating}><RefreshCw size={15} className={loading ? 'spin' : ''} />Recargar guardado</button>
-      {report && <><button className="button-secondary" onClick={download}><Download size={15} />Descargar JSON</button><button className="button-secondary" onClick={() => window.print()}><Printer size={15} />Imprimir / PDF</button></>}
+      {report && <><button className="button-secondary" onClick={download}><Download size={15} />Descargar JSON</button><button className="button-secondary" onClick={printReport}><Printer size={15} />Imprimir / PDF</button></>}
     </div>
     {error && <p className="monthly-report-message monthly-report-message--error" role="alert">{error}</p>}
     {notice && <p className="monthly-report-message" role="status">{notice}</p>}

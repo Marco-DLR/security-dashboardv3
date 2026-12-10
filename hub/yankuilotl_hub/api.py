@@ -124,6 +124,36 @@ def create_app(config_path=None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=404 if "no está registrado" in str(exc) else 422, detail=str(exc)) from None
 
+    @app.get("/api/v1/reports/hosts/{host_id}/sections/{section_id}/{period}")
+    def host_section_monthly_report(
+        host_id: str = Path(..., min_length=1, max_length=128),
+        section_id: str = Path(..., min_length=1, max_length=64),
+        period: str = Path(..., min_length=7, max_length=7),
+    ):
+        if section_id not in store.REPORT_SECTIONS:
+            raise HTTPException(status_code=404, detail="Sección de reporte desconocida")
+        if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):
+            raise HTTPException(status_code=422, detail="El periodo debe tener formato YYYY-MM")
+        report = store.get_monthly_report(config.database_url, section_id, period, host_id=host_id)
+        if report is None:
+            raise HTTPException(status_code=404, detail="Aún no se ha generado el reporte de esta sección para este servidor y mes")
+        return report
+
+    @app.post("/api/v1/reports/hosts/{host_id}/sections/{section_id}/{period}")
+    def create_host_section_monthly_report(
+        host_id: str = Path(..., min_length=1, max_length=128),
+        section_id: str = Path(..., min_length=1, max_length=64),
+        period: str = Path(..., min_length=7, max_length=7),
+    ):
+        if section_id not in store.REPORT_SECTIONS:
+            raise HTTPException(status_code=404, detail="Sección de reporte desconocida")
+        if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):
+            raise HTTPException(status_code=422, detail="El periodo debe tener formato YYYY-MM")
+        try:
+            return store.generate_monthly_report(config.database_url, section_id, period, host_id=host_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404 if "no está registrado" in str(exc) else 422, detail=str(exc)) from None
+
     @app.get("/api/v1/reports/{section_id}/{period}")
     def monthly_report(section_id: str, period: str):
         if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):

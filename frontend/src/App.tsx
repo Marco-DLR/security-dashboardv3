@@ -81,7 +81,7 @@ export default function App() {
         ? <Reports summary={summary} demoMode={demoMode} />
             : page === 'information'
               ? <Information onNavigate={setPage} />
-              : <SourceDetail source={plannedSourcesById[page]} agents={agents} events={page === 'authentication' ? authEvents : page === 'web' ? webEvents : page === 'firewall' ? firewallEvents : page === 'dns' ? dnsEvents : []} summary={summary} />
+              : <SourceDetail source={plannedSourcesById[page]} agents={agents} events={page === 'authentication' ? authEvents : page === 'web' ? webEvents : page === 'firewall' ? firewallEvents : page === 'dns' ? dnsEvents : []} summary={summary} demoMode={demoMode} />
     : null;
 
   return <div className="app-shell">
