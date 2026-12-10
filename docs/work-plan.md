@@ -12,6 +12,7 @@
 
 - [x] Crear configuración validada y servicio persistente `systemd`.
 - [x] Implementar lectores locales iniciales para Suricata y CrowdSec, normalización al contrato común y checkpoint por fuente.
+- [x] Añadir lector incremental de syslog Linux para eventos SSH/PAM, `sudo`/`su` y errores de sistema/servicios.
 - [x] Implementar API HTTPS privada del agente, token de acceso, límites de lectura/lote y reporte de salud.
 - [x] Añadir cola SQLite acotada, IDs estables para reintentos y confirmación explícita del hub.
 - [x] Preparar instalador y configuración del nodo piloto `StagingYankuilotlMV`.
@@ -35,7 +36,17 @@
 
 - [x] Iniciar los cuatro bloques en el resumen de API/UI: volumen/severidad, efectividad/respuesta, correlación/impacto y salud.
 - [ ] Completar agregaciones temporales, comparaciones entre periodos y métricas de respuesta con datos reales.
-- Añadir fuentes en orden: autenticación/sistema; proxy/web; telemetría de host/contenedores; firewall/bouncers/DNS; CTI/reputación.
+- [x] Añadir auth/sistema al agente, panel de salud por archivo, vista de actividad y correlación de fallos de login con IPs de red.
+- [x] Añadir proxy/web al agente, métricas HTTP/ruta/user-agent, salud por log y correlación de errores web con red/auth.
+- [x] Añadir telemetría local de host (CPU, memoria, disco, red y procesos configurados) con muestreo periódico y vista individual por host.
+- [x] Añadir decisiones de CrowdSec, registros del firewall bouncer y evidencia de denegaciones del bouncer Nginx en una sección Firewall y bouncers.
+- [x] Mostrar en esa sección las reglas UFW IPv4/IPv6 y el estado habilitado configurado, por host.
+  - [x] Añadir lectura del log principal y alertas JSON opcionales de CrowdSec, y monitoreo de metadatos de su configuración, colecciones, parsers y directorio de datos.
+- [x] Añadir consultas, respuestas y errores de dnsmasq; métricas DNS y una sección individual con salud del recolector.
+- [x] Añadir feed CTI opcional de ThreatFox con correlación local de IPs/dominios, reputación, confianza, referencias y estado de sincronización.
+- [x] Generar y persistir reportes por mes, con recarga, descarga e impresión para las seis secciones de datos y el reporte general.
+- [ ] Instalar la versión actualizada en el host piloto y verificar permisos/ingesta real.
+- Añadir fuentes siguientes: telemetría de contenedores y GeoIP/ASN local.
 - Presentar primero tendencias e incidentes correlacionados; dejar los listados extensos como anexos filtrables.
 - Asociar acciones sugeridas con hallazgos relevantes.
 
@@ -52,5 +63,5 @@
 - [x] Preparar despliegue central, configuración por entorno, volumen de datos y health checks; el agente se instala como servicio del sistema en cada host.
 - [x] Construir las imágenes y validar el arranque completo local con Docker Engine.
 - [x] Preparar un overlay Compose para conectar el hub a Tailscale sin depender de la red del host.
-ñ- [ ] Añadir autenticación de usuarios/proxy, validar secretos/certificados reales, backups y recuperación en el entorno de destino.
+- [ ] Añadir autenticación de usuarios/proxy, validar secretos/certificados reales, backups y recuperación en el entorno de destino.
 - Documentar instalación, actualización, backup y recuperación.

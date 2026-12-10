@@ -8,11 +8,16 @@ Requiere Python 3.11+ y PostgreSQL. Copia `hub.example.toml` a `/etc/yankuilotl-
 
 ```text
 YANKUILOTL_DATABASE_URL=postgresql://yankuilotl:CAMBIAR@db-host/yankuilotl
+YANKUILOTL_EVENT_RETENTION_DAYS=60
 YANKUILOTL_AGENT_TOKEN_WEB_01=<token-individual-del-agente>
 YANKUILOTL_AGENT_TOKEN_SENSOR_02=<token-individual-del-agente>
+# Opcional: Auth-Key de ThreatFox para enriquecer eventos sin enviar observables externos.
+YANKUILOTL_THREATFOX_AUTH_KEY=<auth-key>
 ```
 
 El usuario y la contraseña de PostgreSQL deben provisionarse fuera del repositorio. Cada agente necesita una credencial distinta. HTTPS valida el certificado del nodo; `ca_file` puede fijar una CA específica cuando corresponda.
+
+El hub elimina automáticamente cada 24 horas los eventos con más de 60 días (según `observed_at`, o `collected_at` cuando no tienen fecha observada) y los errores de ingesta con más de ese plazo. La primera purga corre al iniciar el hub. El valor se configura con `YANKUILOTL_EVENT_RETENTION_DAYS` (1–3650; 60 por defecto) en `.env`. Los reportes mensuales guardados se conservan; generar uno después de que sus eventos hayan vencido ya no recupera esos eventos. La purga usa lotes para limitar el tamaño de cada transacción. PostgreSQL reutiliza el espacio liberado internamente mediante VACUUM/autovacuum, pero eliminar filas no siempre reduce inmediatamente el tamaño del volumen en el sistema operativo.
 
 En Docker Desktop, la red del host y la red del contenedor no son la misma. Para consultar nodos Tailscale, usa la capa opcional `docker-compose.tailnet.yml`: conecta un contenedor Tailscale con identidad propia al tailnet y hace que el hub use su proxy SOCKS5. Requiere una auth key creada en el panel de Tailscale, guardada solo en `.env` como `TS_AUTHKEY`, y persistencia del volumen `tailscale_state`.
 
@@ -31,7 +36,9 @@ En despliegue, ejecuta Uvicorn detrás de un reverse proxy con TLS y autenticaci
 - `GET /healthz`: disponibilidad del proceso.
 - `GET /api/v1/agents`: último estado, salud y cursor por agente.
 - `GET /api/v1/events?after=0&limit=100`: eventos paginados; filtros opcionales `host_id`, `event_type` y `severity_lte` (para Suricata, severidad 1 es más crítica que 3).
-- `GET /api/v1/reports/summary`: resumen de volumen y sensores, con los tres eventos P1 más recientes. Efectividad de bouncers y correlación de autenticación quedan pendientes de esas fuentes.
+- `GET /api/v1/reports/summary`: resumen de volumen, sensores, DNS, firewall, autenticación y coincidencias CTI. ThreatFox es opcional; si configuras su clave, el hub descarga los indicadores recientes y los cruza con los eventos locales cada seis horas.
+- `GET /api/v1/reports/{seccion}/{YYYY-MM}`: carga el último reporte mensual guardado. Secciones: `general`, `authentication`, `web`, `telemetry`, `firewall`, `dns` y `threat_intel`.
+- `POST /api/v1/reports/{seccion}/{YYYY-MM}`: genera o regenera y guarda el reporte mensual para esa sección y periodo. Incluye volumen, hosts, severidad, tipos de evento, reglas/escenarios, IPs, volumen diario, fuentes y eventos recientes. La interfaz permite recargar el reporte guardado, descargar el JSON o imprimirlo/guardarlo como PDF.
 - `GET /api/v1/ingest-errors`: registros rechazados por el validador del contrato.
 
 El hub persiste cada página junto con el cursor en una sola transacción PostgreSQL. Después confirma el cursor al agente; si la confirmación falla, la repetición es segura por la unicidad de `event_id`.

@@ -2,12 +2,12 @@
 
 Plataforma en desarrollo para centralizar eventos de seguridad de servidores Linux. Cada host ejecuta un agente Python persistente bajo `systemd`; el hub consulta los agentes por HTTPS a través de Tailscale, guarda los eventos en PostgreSQL y los presenta en una interfaz React.
 
-> **Estado:** primera base funcional de migración desde Streamlit. La versión actual recolecta eventos de Suricata y CrowdSec. La integración de logs de autenticación, web, firewall, DNS, telemetría y CTI sigue pendiente. La API aún no incorpora cuentas ni roles de usuario.
+> **Estado:** plataforma en migración desde Streamlit. El agente incluye recolectores para Suricata, CrowdSec, logs Linux de autenticación/sistema y proxy web Nginx/Apache más formatos JSON de Caddy/Traefik; deben habilitarse por host. Firewall, DNS, telemetría y CTI siguen pendientes. La API aún no incorpora cuentas ni roles de usuario.
 
 ## Arquitectura
 
 ```text
-Suricata / CrowdSec
+Suricata / CrowdSec / auth.log / syslog / Nginx / Apache / Caddy / Traefik
         │ logs locales
         ▼
 Agente Python + systemd ── HTTPS / Tailscale ──► Hub FastAPI ──► PostgreSQL
@@ -60,6 +60,8 @@ Copy-Item .env.example .env
 ```
 
 Edita `.env` y sustituye `POSTGRES_PASSWORD` por una contraseña aleatoria y privada. Actualiza también la contraseña dentro de `YANKUILOTL_DATABASE_URL`; ambos valores deben coincidir. Usa una contraseña URL-safe (`A-Z`, `a-z`, números, `_` y `-`) o codifica caracteres reservados como `%40` para `@` y `%3A` para `:`.
+
+La retención automática inicial es de **60 días** (`YANKUILOTL_EVENT_RETENTION_DAYS`). El hub elimina eventos y errores de ingesta vencidos diariamente; los reportes mensuales guardados se conservan. Consulta [la documentación del hub](hub/README.md) para más detalles.
 
 Genera secretos aleatorios en la máquina, sin pegarlos en Git ni en el README:
 
@@ -115,6 +117,14 @@ docker compose -f docker-compose.yml -f docker-compose.tailnet.yml up --build -d
 
 La primera ejecución registra un nodo Tailscale llamado `yankuilotl-hub` y conserva su estado en el volumen `tailscale_state`. Configura una ACL en Tailscale y el firewall del agente para permitir desde ese nodo únicamente TCP `9081`. No borres los volúmenes al actualizar: el estado de Tailscale evita registrar un nodo nuevo cada vez.
 
+### Consultas DNS
+
+La sección DNS actualmente ingiere logs de `dnsmasq` desde syslog. En cada host, habilita `log-queries` en la configuración de dnsmasq, verifica que las consultas aparezcan en `/var/log/syslog` y activa la fuente `dnsmasq-queries` del archivo `agent.toml`. En distribuciones que usan `/var/log/daemon.log`, ajusta `path`. El agente procesa consultas, respuestas/caché y errores como NXDOMAIN/SERVFAIL; las consultas muestran la IP del cliente cuando dnsmasq la registra.
+
+### Inteligencia de amenazas
+
+La sección cruza eventos e indicadores localmente con el conjunto de IOCs recientes de ThreatFox. Para activarla, solicita una Auth-Key en el [portal de abuso.ch](https://auth.abuse.ch/) y colócala en `.env` como `YANKUILOTL_THREATFOX_AUTH_KEY`; el hub descarga indicadores de los últimos 7 días y los actualiza cada 6 horas. No envía las IPs ni dominios observados por tu red a ThreatFox. Si no se define la clave, la vista muestra el estado pendiente. La primera versión compara IPs, dominios DNS y nombres de host web; también resume el país y ASN ya reportados por CrowdSec. Una fuente GeoIP local podrá ampliar estos datos a los eventos que todavía no incluyen ubicación o ASN.
+
 Si el servidor central ya ejecuta Tailscale y sus contenedores alcanzan directamente a los agentes por MagicDNS, puedes usar el Compose base y no configurar la auth key del sidecar. Verifica primero la conectividad desde el contenedor `hub`.
 
 ## Instalación de un agente Linux
@@ -133,7 +143,7 @@ cp agent/agent.env.example agent/agent.env
 Edita `agent/agent.staging.toml`:
 
 - Asigna un `agent_id` único.
-- Confirma las rutas reales de `eve.json` de Suricata y del JSON de alertas de CrowdSec.
+- Confirma las rutas reales de `eve.json`, CrowdSec, `auth.log`/`syslog` y logs `access.log`/`error.log` del proxy. El agente necesita permiso de lectura sobre cada archivo.
 - Confirma que `tls_cert` y `tls_key` señalan los archivos que instalará el script.
 - Revisa el hostname anunciado y el puerto TCP (por defecto `9081`).
 

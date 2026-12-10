@@ -5,6 +5,7 @@ bind_host = "0.0.0.0"
 port = 9081
 database_path = "/var/lib/yankuilotl-agent/agent.sqlite3"
 poll_interval_seconds = 2
+telemetry_interval_seconds = 60
 max_file_bytes = 52428800
 max_queue_events = 100000
 tls_cert = "/etc/yankuilotl-agent/agent.crt"
@@ -20,7 +21,115 @@ format = "suricata_eve"
 
 [[sources]]
 source_id = "crowdsec-alerts"
-kind = "network"
+kind = "firewall"
 product = "crowdsec"
-path = "/var/log/crowdsec/alerts.json"
+path = "/var/log/crowdsec/*.json"
 format = "crowdsec_json"
+
+[[sources]]
+source_id = "crowdsec-main-log"
+kind = "firewall"
+product = "crowdsec_engine"
+path = "/var/log/crowdsec.log*"
+format = "crowdsec_log"
+
+# Solo inventaría nombres, tamaños y fechas; nunca lee el contenido de estos YAML.
+[[sources]]
+source_id = "crowdsec-config"
+kind = "system"
+product = "crowdsec_config"
+path = "/etc/crowdsec/config.yaml"
+format = "crowdsec_metadata"
+
+[[sources]]
+source_id = "crowdsec-acquis-config"
+kind = "system"
+product = "crowdsec_config"
+path = "/etc/crowdsec/acquis.yaml"
+format = "crowdsec_metadata"
+
+[[sources]]
+source_id = "crowdsec-collections"
+kind = "system"
+product = "crowdsec_config"
+path = "/etc/crowdsec/collections"
+format = "crowdsec_metadata"
+
+[[sources]]
+source_id = "crowdsec-parsers"
+kind = "system"
+product = "crowdsec_config"
+path = "/etc/crowdsec/parsers"
+format = "crowdsec_metadata"
+
+[[sources]]
+source_id = "crowdsec-data"
+kind = "system"
+product = "crowdsec_data"
+path = "/var/lib/crowdsec/data"
+format = "crowdsec_metadata"
+
+[[sources]]
+source_id = "crowdsec-firewall-bouncer"
+kind = "firewall"
+product = "crowdsec_firewall_bouncer"
+path = "/var/log/crowdsec-firewall-bouncer.log"
+format = "crowdsec_firewall_bouncer"
+
+[[sources]]
+source_id = "linux-auth"
+kind = "auth"
+product = "linux_auth"
+path = "/var/log/auth.log"
+format = "auth_syslog"
+
+[[sources]]
+source_id = "host-telemetry"
+kind = "telemetry"
+product = "linux_host"
+format = "host_telemetry"
+mount_paths = ["/"]
+services = ["nginx", "apache2", "caddy", "traefik", "suricata", "crowdsec"]
+
+[[sources]]
+source_id = "web-access"
+kind = "web"
+product = "nginx_access"
+path = "/var/log/nginx/access.log"
+format = "web_access"
+
+[[sources]]
+source_id = "web-error"
+kind = "web"
+product = "nginx_error"
+path = "/var/log/nginx/error.log"
+format = "web_error"
+
+[[sources]]
+source_id = "nginx-bouncer"
+kind = "firewall"
+product = "crowdsec_nginx_bouncer"
+path = "/var/log/nginx/error.log"
+format = "nginx_bouncer"
+
+[[sources]]
+source_id = "linux-syslog"
+kind = "system"
+product = "linux_syslog"
+path = "/var/log/syslog"
+format = "auth_syslog"
+
+# Requiere que dnsmasq registre consultas en syslog (log-queries).
+[[sources]]
+source_id = "dnsmasq-queries"
+kind = "dns"
+product = "dnsmasq"
+path = "/var/log/syslog"
+format = "dnsmasq_syslog"
+
+[[sources]]
+source_id = "ufw-rules"
+kind = "firewall"
+product = "ufw"
+path = "/etc/ufw"
+format = "ufw_rules"

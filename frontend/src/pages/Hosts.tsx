@@ -11,7 +11,7 @@ function timeAgo(value: string | null) {
 
 export function Hosts({ agents }: { agents: AgentHealth[] }) {
   return <div className="page-stack">
-    <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> INVENTARIO Y SALUD</div><h1>Hosts y sensores</h1><p>Estado de conexión, colas locales y fuentes configuradas por agente.</p></div><div className="range-chip"><Server size={15} /><span>{agents.length} agentes registrados</span></div></section>
+    <section className="welcome-row"><div><h1>Hosts y sensores</h1><p>Conexión de cada agente y estado de sus fuentes configuradas.</p></div><div className="range-chip"><Server size={15} /><span>{agents.length} agentes registrados</span></div></section>
     {agents.length === 0 ? <section className="panel empty-table" role="status"><Server size={22} /><strong>No hay agentes registrados</strong><span>Define agentes en el archivo de configuración del hub y reinícialo.</span></section> : <section className="host-grid">
       {agents.map((agent) => <article className="panel host-card" key={agent.agent_id}>
         <div className="host-card-top"><span className="host-icon"><Server size={18} /></span><span className={`status-pill status-pill--${agent.status}`}><i />{agent.status === 'healthy' ? 'Operativo' : agent.status === 'degraded' ? 'Degradado' : agent.status === 'offline' ? 'Sin conexión' : 'Desconocido'}</span></div>

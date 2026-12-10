@@ -32,6 +32,11 @@ class AgentStore:
                     byte_offset INTEGER NOT NULL,
                     PRIMARY KEY (source_id, path)
                 );
+                CREATE TABLE IF NOT EXISTS source_snapshots (
+                    source_id TEXT PRIMARY KEY,
+                    fingerprint TEXT NOT NULL,
+                    revision INTEGER NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS source_health (
                     source_id TEXT PRIMARY KEY,
                     status TEXT NOT NULL DEFAULT 'degraded',
@@ -74,6 +79,18 @@ class AgentStore:
                 INSERT INTO checkpoints(source_id, path, file_id, byte_offset) VALUES(?,?,?,?)
                 ON CONFLICT(source_id, path) DO UPDATE SET file_id=excluded.file_id, byte_offset=excluded.byte_offset
             """, (source_id, path, file_id, byte_offset))
+
+    def get_source_snapshot(self, source_id: str) -> tuple[str, int] | None:
+        with self._lock, self._connect() as db:
+            row = db.execute("SELECT fingerprint, revision FROM source_snapshots WHERE source_id=?", (source_id,)).fetchone()
+        return (row["fingerprint"], int(row["revision"])) if row else None
+
+    def save_source_snapshot(self, source_id: str, fingerprint: str, revision: int) -> None:
+        with self._lock, self._connect() as db:
+            db.execute("""
+                INSERT INTO source_snapshots(source_id, fingerprint, revision) VALUES(?,?,?)
+                ON CONFLICT(source_id) DO UPDATE SET fingerprint=excluded.fingerprint, revision=excluded.revision
+            """, (source_id, fingerprint, revision))
 
     def add_event(self, event_id: str, source_id: str, payload: dict[str, Any]) -> bool:
         with self._lock, self._connect() as db:

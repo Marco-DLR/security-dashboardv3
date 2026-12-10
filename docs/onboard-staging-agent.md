@@ -11,7 +11,7 @@ Nodo piloto detectado en el tailnet: `StagingYankuilotlMV` (`sstg.tail5cb3d8.ts.
 
 ## 2. Instalar el agente en staging
 
-Transfiere el archivo `agent/releases/yankuilotl-agent-0.1.0.tar.gz` al host por un canal privado. Extrae el paquete y copia `agent/agent.staging.example.toml` como `agent.toml`. Confirma las rutas de Suricata y CrowdSec y ajusta el nombre/hostname si difiere.
+Transfiere el directorio `agent/` del checkout actualizado al host por un canal privado (o actualiza el checkout desde GitHub cuando los cambios estén publicados). Copia `agent/agent.staging.example.toml` como `agent.toml`. Confirma las rutas de Suricata/CrowdSec y de cada servicio disponible. Para Nginx usa `web-access` (`/var/log/nginx/access.log`) y `web-error` (`/var/log/nginx/error.log`); en Apache suelen estar bajo `/var/log/apache2/`. Caddy/Traefik deben escribir logs JSON y sus rutas se configuran en esos mismos recolectores.
 
 En el mismo host, crea `agent.env` con el mismo valor que `YANKUILOTL_AGENT_TOKEN_STAGING` del hub, pero usando el nombre `YANKUILOTL_AGENT_TOKEN`. Genera un certificado para `sstg.tail5cb3d8.ts.net` en ese nodo Tailscale y deja el certificado y su clave disponibles para el instalador.
 
@@ -21,7 +21,9 @@ Ejecuta como root desde el paquete extraído:
 sudo bash ./agent/install-systemd.sh ./agent.toml ./agent.env ./agent.crt ./agent.key adm
 ```
 
-Usa `adm` solo si ese grupo existe y tiene lectura sobre los logs configurados. El instalador crea el usuario de sistema, protege credenciales/certificados, instala la unidad y la habilita. Revisa con `systemctl status yankuilotl-agent` y `journalctl -u yankuilotl-agent -n 100`.
+Usa `adm` solo si ese grupo existe y tiene lectura sobre los logs configurados; en Debian/Ubuntu suele habilitar `auth.log`, `syslog` y logs Nginx. Para Apache, Caddy o Traefik concede al servicio solo el grupo necesario para sus archivos. El instalador crea el usuario de sistema, protege credenciales/certificados, instala la unidad y la habilita. Revisa con `systemctl status yankuilotl-agent` y `journalctl -u yankuilotl-agent -n 100`.
+
+Al actualizar un agente existente, copia `agent/yankuilotl_agent/collector.py` y `agent/yankuilotl_agent/config.py` del checkout actualizado a `/opt/yankuilotl-agent/yankuilotl_agent/`, incorpora las fuentes necesarias al TOML instalado sin reemplazar el `agent_id` ni las rutas locales, y reinicia el servicio.
 
 ## 3. Verificar la conexión
 

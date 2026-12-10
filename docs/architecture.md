@@ -16,7 +16,7 @@ Propuesta inicial para guiar la migración desde el dashboard Streamlit actual.
 
 1. El agente se inicia como servicio del sistema y carga su configuración local.
 2. El hub consulta agentes registrados usando sus direcciones Tailscale y una credencial individual por agente.
-3. El agente lee Suricata y CrowdSec desde el host, transforma los registros al contrato común y mantiene checkpoints locales.
+3. El agente lee Suricata, CrowdSec, syslog Linux de autenticación/sistema y logs de proxy/web desde el host, transforma los registros al contrato común y mantiene checkpoints locales.
 4. El hub lee eventos paginados (`GET /v1/events?after=<cursor>&limit=<n>`), registra salud y guarda los eventos. Solo confirma (`POST /v1/ack`) después de persistirlos.
 5. La API expone filtros y agregaciones; React presenta alertas, correlaciones, salud y reportes.
 
@@ -44,6 +44,11 @@ La conexión del hub al agente debe estar limitada por ACL de Tailscale. La API 
 | CrowdSec `created_at` / `start_at` | `observed_at` |
 | CrowdSec IP y escenario | `src_ip`, `rule_name` |
 | CrowdSec decisión, duración, ASN, país, rango y mensaje | `attributes` |
+| SSH/PAM `Accepted` / `Failed`, usuario e IP de origen | `event_type`, `src_ip`, `attributes` |
+| `sudo` / `su`, proceso y sesión | `event_type`, `attributes` (se omiten argumentos de comando) |
+| Errores de servicios extraídos de syslog | `event_type = service_error`, `rule_name`, `attributes` |
+| Acceso web combinado o JSON (método, ruta, código, cliente y user-agent) | `event_type`, `src_ip`, `attributes` |
+| Errores Nginx/Apache/JSON | `event_type = web_server_error`, `attributes.level`, `attributes.message` |
 
 ## Límites de confianza
 

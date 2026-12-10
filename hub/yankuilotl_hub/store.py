@@ -47,9 +47,11 @@ CREATE TABLE IF NOT EXISTS security_events (
     payload JSONB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_security_events_observed_at ON security_events(observed_at DESC, ingest_id DESC);
+CREATE INDEX IF NOT EXISTS ix_security_events_collected_at_null_observed ON security_events(collected_at) WHERE observed_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_security_events_host ON security_events(host_id, observed_at DESC);
 CREATE INDEX IF NOT EXISTS ix_security_events_type ON security_events(event_type, observed_at DESC);
 CREATE INDEX IF NOT EXISTS ix_security_events_src_ip ON security_events(src_ip);
+CREATE INDEX IF NOT EXISTS ix_security_events_source_kind ON security_events(source_kind, observed_at DESC);
 CREATE TABLE IF NOT EXISTS ingest_errors (
     error_id BIGSERIAL PRIMARY KEY,
     agent_id TEXT NOT NULL REFERENCES agents(agent_id),
@@ -59,11 +61,90 @@ CREATE TABLE IF NOT EXISTS ingest_errors (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE(agent_id, agent_seq)
 );
+CREATE INDEX IF NOT EXISTS ix_ingest_errors_created_at ON ingest_errors(created_at);
+CREATE TABLE IF NOT EXISTS threat_indicators (
+    provider TEXT NOT NULL,
+    indicator TEXT NOT NULL,
+    indicator_type TEXT NOT NULL,
+    value TEXT NOT NULL,
+    threat_type TEXT,
+    malware TEXT,
+    confidence INTEGER,
+    first_seen TIMESTAMPTZ,
+    last_seen TIMESTAMPTZ,
+    reference TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY(provider, indicator)
+);
+CREATE INDEX IF NOT EXISTS ix_threat_indicators_value ON threat_indicators(value);
+CREATE TABLE IF NOT EXISTS threat_feed_status (
+    provider TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    last_success_at TIMESTAMPTZ,
+    indicator_count INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT
+);
+CREATE TABLE IF NOT EXISTS monthly_reports (
+    section_id TEXT NOT NULL,
+    period TEXT NOT NULL,
+    generated_at TIMESTAMPTZ NOT NULL,
+    report JSONB NOT NULL,
+    PRIMARY KEY (section_id, period)
+);
 """
+
+REPORT_SECTIONS = {
+    "general": ("Reporte general", None),
+    "authentication": ("Autenticación y sistema", ["auth", "system"]),
+    "web": ("Proxy y servidor web", ["web"]),
+    "telemetry": ("Telemetría de hosts", ["telemetry"]),
+    "firewall": ("Firewall y bouncers", ["firewall"]),
+    "dns": ("Consultas DNS", ["dns"]),
+    "threat_intel": ("Inteligencia de amenazas", None),
+}
 
 
 def connect(database_url: str):
     return psycopg.connect(database_url, row_factory=dict_row)
+
+
+def purge_expired_data(database_url: str, retention_days: int, *, batch_size: int = 10000) -> dict[str, int]:
+    """Delete old normalized events and rejected ingestion payloads in small committed batches."""
+    from datetime import timedelta
+
+    if retention_days < 1 or batch_size < 1:
+        raise ValueError("retention_days y batch_size deben ser al menos 1")
+    cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
+    deleted_events = 0
+    deleted_errors = 0
+    while True:
+        with connect(database_url) as db:
+            result = db.execute("""
+                WITH expired AS (
+                    SELECT ingest_id FROM security_events
+                    WHERE observed_at < %s OR (observed_at IS NULL AND collected_at < %s)
+                    LIMIT %s
+                )
+                DELETE FROM security_events AS events USING expired
+                WHERE events.ingest_id=expired.ingest_id
+            """, (cutoff, cutoff, batch_size))
+            batch_events = result.rowcount
+        deleted_events += batch_events
+
+        with connect(database_url) as db:
+            result = db.execute("""
+                WITH expired AS (
+                    SELECT error_id FROM ingest_errors WHERE created_at < %s
+                    LIMIT %s
+                )
+                DELETE FROM ingest_errors AS errors USING expired
+                WHERE errors.error_id=expired.error_id
+            """, (cutoff, batch_size))
+            batch_errors = result.rowcount
+        deleted_errors += batch_errors
+        if batch_events < batch_size and batch_errors < batch_size:
+            break
+    return {"events": deleted_events, "ingest_errors": deleted_errors}
 
 
 def initialize(database_url: str, agent_ids: tuple[str, ...]) -> None:
@@ -72,6 +153,120 @@ def initialize(database_url: str, agent_ids: tuple[str, ...]) -> None:
         for agent_id in agent_ids:
             db.execute("INSERT INTO agents(agent_id) VALUES(%s) ON CONFLICT(agent_id) DO NOTHING", (agent_id,))
             db.execute("INSERT INTO agent_cursors(agent_id) VALUES(%s) ON CONFLICT(agent_id) DO NOTHING", (agent_id,))
+
+
+def get_monthly_report(database_url: str, section_id: str, period: str) -> dict[str, Any] | None:
+    with connect(database_url) as db:
+        row = db.execute("SELECT report FROM monthly_reports WHERE section_id=%s AND period=%s", (section_id, period)).fetchone()
+    if not row:
+        return None
+    report = row["report"]
+    return report if isinstance(report, dict) else json.loads(report)
+
+
+def generate_monthly_report(database_url: str, section_id: str, period: str) -> dict[str, Any]:
+    from datetime import date
+
+    if section_id not in REPORT_SECTIONS:
+        raise ValueError("Sección de reporte desconocida")
+    try:
+        year, month = (int(part) for part in period.split("-", 1))
+        start_date = date(year, month, 1)
+    except (ValueError, TypeError):
+        raise ValueError("El periodo debe tener formato YYYY-MM") from None
+    if not 1 <= month <= 12 or len(period) != 7:
+        raise ValueError("El periodo debe tener formato YYYY-MM")
+    end_date = date(year + (month == 12), 1 if month == 12 else month + 1, 1)
+    start_at = datetime(start_date.year, start_date.month, start_date.day, tzinfo=timezone.utc)
+    end_at = datetime(end_date.year, end_date.month, end_date.day, tzinfo=timezone.utc)
+    title, kinds = REPORT_SECTIONS[section_id]
+    conditions = ["observed_at >= %s", "observed_at < %s"]
+    params: list[Any] = [start_at, end_at]
+    if section_id == "firewall":
+        conditions.append("(source_kind='firewall' OR source_stream IN ('crowdsec-config','crowdsec-acquis-config','crowdsec-collections','crowdsec-parsers','crowdsec-data'))")
+    elif section_id == "authentication":
+        conditions.append("source_stream IN ('linux-auth','linux-syslog')")
+    elif kinds is not None:
+        conditions.append("source_kind = ANY(%s)")
+        params.append(kinds)
+    elif section_id == "threat_intel":
+        conditions.append("EXISTS (SELECT 1 FROM threat_indicators ti WHERE ti.provider='threatfox' AND ("
+                          "(ti.indicator_type IN ('ip','ip:port') AND (ti.value=security_events.src_ip::text OR ti.value=security_events.dest_ip::text)) OR "
+                          "(ti.indicator_type IN ('domain','fqdn','url') AND ti.value=lower(trim(trailing '.' from coalesce("
+                          "payload->'attributes'->>'domain', payload->'attributes'->>'request_host', "
+                          "payload->'attributes'->'dns'->>'rrname', payload->'attributes'->'dns'->>'query', "
+                          "payload->'attributes'->'http'->>'hostname', ''))))))")
+    where_sql = " AND ".join(conditions)
+    with connect(database_url) as db:
+        totals = db.execute(f"""SELECT count(*) AS events, count(DISTINCT host_id) AS hosts,
+            count(*) FILTER (WHERE event_type IN ('alert','crowdsec_alert','crowdsec_engine_error','authentication_failure','privilege_escalation','service_error','web_http_error','web_server_error','nginx_bouncer_block','dns_error')) AS security_alerts,
+            count(*) FILTER (WHERE severity=1) AS critical_events FROM security_events WHERE {where_sql}""", params).fetchone()
+        severities = db.execute(f"SELECT severity, count(*) AS count FROM security_events WHERE {where_sql} AND severity IS NOT NULL GROUP BY severity ORDER BY severity", params).fetchall()
+        event_types = db.execute(f"SELECT event_type, count(*) AS count FROM security_events WHERE {where_sql} GROUP BY event_type ORDER BY count DESC, event_type LIMIT 20", params).fetchall()
+        top_rules = db.execute(f"SELECT rule_name, count(*) AS count FROM security_events WHERE {where_sql} AND rule_name IS NOT NULL GROUP BY rule_name ORDER BY count DESC, rule_name LIMIT 10", params).fetchall()
+        daily = db.execute(f"SELECT date_trunc('day', observed_at)::date AS day, count(*) AS events FROM security_events WHERE {where_sql} GROUP BY day ORDER BY day", params).fetchall()
+        top_ips = db.execute(f"""SELECT ip, count(*) AS count FROM (
+            SELECT src_ip AS ip FROM security_events WHERE {where_sql} AND src_ip IS NOT NULL
+            UNION ALL SELECT dest_ip AS ip FROM security_events WHERE {where_sql} AND dest_ip IS NOT NULL
+        ) addresses GROUP BY ip ORDER BY count DESC, ip LIMIT 10""", params + params).fetchall()
+        recent = db.execute(f"SELECT event_id, agent_id, host_id, hostname, observed_at, event_type, severity, rule_name, src_ip, payload FROM security_events WHERE {where_sql} ORDER BY observed_at DESC, ingest_id DESC LIMIT 20", params).fetchall()
+        product_rows = db.execute(f"SELECT source_product, count(*) AS count FROM security_events WHERE {where_sql} GROUP BY source_product ORDER BY count DESC, source_product LIMIT 10", params).fetchall()
+    generated_at = datetime.now(timezone.utc)
+    report = {
+        "section_id": section_id, "title": title, "period": period,
+        "starts_at": start_at.isoformat(), "ends_at": end_at.isoformat(),
+        "generated_at": generated_at.isoformat(),
+        "events": int(totals["events"]), "hosts": int(totals["hosts"]),
+        "security_alerts": int(totals["security_alerts"]), "critical_events": int(totals["critical_events"]),
+        "by_severity": [{"severity": int(row["severity"]), "count": int(row["count"])} for row in severities],
+        "event_types": [{"event_type": row["event_type"], "count": int(row["count"])} for row in event_types],
+        "top_rules": [{"rule_name": row["rule_name"], "count": int(row["count"])} for row in top_rules],
+        "top_ips": [{"ip": str(row["ip"]), "count": int(row["count"])} for row in top_ips],
+        "daily_volume": [{"day": row["day"].isoformat(), "events": int(row["events"])} for row in daily],
+        "sources": [{"product": row["source_product"], "events": int(row["count"])} for row in product_rows],
+        "recent_events": [{"event_id": str(row["event_id"]), "agent_id": row["agent_id"], "host_id": row["host_id"],
+                           "hostname": row["hostname"], "observed_at": row["observed_at"].isoformat() if row["observed_at"] else None,
+                           "event_type": row["event_type"], "severity": row["severity"], "rule_name": row["rule_name"],
+                           "src_ip": str(row["src_ip"]) if row["src_ip"] else None,
+                           "attributes": (row["payload"] if isinstance(row["payload"], dict) else json.loads(row["payload"])).get("attributes", {})}
+                          for row in recent],
+    }
+    with connect(database_url) as db:
+        db.execute("""INSERT INTO monthly_reports(section_id,period,generated_at,report) VALUES(%s,%s,%s,%s)
+            ON CONFLICT(section_id,period) DO UPDATE SET generated_at=excluded.generated_at,report=excluded.report""",
+                   (section_id, period, generated_at, Jsonb(report)))
+    return report
+
+
+def set_threat_feed_status(database_url: str, status: str, *, last_success_at=None, indicator_count=0, error=None) -> None:
+    with connect(database_url) as db:
+        db.execute("""
+            INSERT INTO threat_feed_status(provider,status,last_success_at,indicator_count,last_error)
+            VALUES('threatfox',%s,%s,%s,%s)
+            ON CONFLICT(provider) DO UPDATE SET status=excluded.status,
+                last_success_at=COALESCE(excluded.last_success_at,threat_feed_status.last_success_at),
+                indicator_count=CASE WHEN excluded.status='healthy' THEN excluded.indicator_count ELSE threat_feed_status.indicator_count END,
+                last_error=excluded.last_error
+        """, (status, last_success_at, indicator_count, error[:1000] if error else None))
+
+
+def replace_threat_indicators(database_url: str, indicators: list[dict[str, Any]]) -> None:
+    now = datetime.now(timezone.utc)
+    with connect(database_url) as db:
+        db.execute("DELETE FROM threat_indicators WHERE provider='threatfox'")
+        for item in indicators:
+            db.execute("""
+                INSERT INTO threat_indicators(provider,indicator,indicator_type,value,threat_type,malware,confidence,first_seen,last_seen,reference,updated_at)
+                VALUES('threatfox',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            """, (item["indicator"], item["indicator_type"], item["value"], item.get("threat_type"),
+                  item.get("malware"), item.get("confidence"), _as_datetime(item.get("first_seen")),
+                  _as_datetime(item.get("last_seen")), item.get("reference"), now))
+        db.execute("""
+            INSERT INTO threat_feed_status(provider,status,last_success_at,indicator_count,last_error)
+            VALUES('threatfox','healthy',%s,%s,NULL)
+            ON CONFLICT(provider) DO UPDATE SET status='healthy',last_success_at=excluded.last_success_at,
+                indicator_count=excluded.indicator_count,last_error=NULL
+        """, (now, len(indicators)))
 
 
 def get_cursor(database_url: str, agent_id: str) -> int:
@@ -205,7 +400,7 @@ def list_agents(database_url: str) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def query_events(database_url: str, *, after: int = 0, limit: int = 100, host_id=None, event_type=None, severity_lte=None) -> list[dict[str, Any]]:
+def query_events(database_url: str, *, after: int = 0, limit: int = 100, host_id=None, event_type=None, severity_lte=None, source_kind=None, latest: bool = False) -> list[dict[str, Any]]:
     clauses = ["ingest_id > %s"]
     params: list[Any] = [after]
     if host_id:
@@ -217,11 +412,14 @@ def query_events(database_url: str, *, after: int = 0, limit: int = 100, host_id
     if severity_lte is not None:
         clauses.append("severity IS NOT NULL AND severity <= %s")
         params.append(severity_lte)
+    if source_kind:
+        clauses.append("source_kind = ANY(%s)")
+        params.append(source_kind)
     params.append(limit)
     with connect(database_url) as db:
         rows = db.execute(
             "SELECT ingest_id, event_id, agent_id, observed_at, payload FROM security_events WHERE "
-            + " AND ".join(clauses) + " ORDER BY ingest_id LIMIT %s",
+            + " AND ".join(clauses) + (" ORDER BY ingest_id DESC" if latest else " ORDER BY ingest_id") + " LIMIT %s",
             params,
         ).fetchall()
     result = []
@@ -236,7 +434,7 @@ def report_summary(database_url: str) -> dict[str, Any]:
     with connect(database_url) as db:
         totals = db.execute("""
             SELECT count(*) AS events,
-                   count(*) FILTER (WHERE event_type IN ('alert','crowdsec_alert')) AS security_alerts,
+                   count(*) FILTER (WHERE event_type IN ('alert','crowdsec_alert','crowdsec_engine_error','authentication_failure','privilege_escalation','service_error','web_http_error','web_server_error','nginx_bouncer_block','dns_error')) AS security_alerts,
                    count(DISTINCT host_id) AS hosts
             FROM security_events
         """).fetchone()
@@ -250,7 +448,7 @@ def report_summary(database_url: str) -> dict[str, Any]:
         ).fetchall()
         top_rules = db.execute("""
             SELECT rule_name, count(*) AS count FROM security_events
-            WHERE rule_name IS NOT NULL GROUP BY rule_name ORDER BY count DESC LIMIT 10
+            WHERE rule_name IS NOT NULL AND source_kind <> 'web' GROUP BY rule_name ORDER BY count DESC LIMIT 10
         """).fetchall()
         agents = db.execute("SELECT agent_id, status, health, last_seen_at, last_error FROM agents ORDER BY agent_id").fetchall()
         correlations = db.execute("""
@@ -258,18 +456,232 @@ def report_summary(database_url: str) -> dict[str, Any]:
             WHERE s.src_ip IS NOT NULL AND s.source_product='suricata'
               AND EXISTS (SELECT 1 FROM security_events c WHERE c.src_ip=s.src_ip AND c.source_product='crowdsec')
         """).fetchone()
+        auth_metrics = db.execute("""
+            SELECT count(*) AS events,
+                   count(*) FILTER (WHERE event_type='authentication_failure') AS failed_logins,
+                   count(*) FILTER (WHERE event_type='authentication_success') AS successful_logins,
+                   count(*) FILTER (WHERE event_type='privilege_escalation') AS privilege_escalations,
+                   count(*) FILTER (WHERE event_type='service_error') AS service_errors,
+                   count(DISTINCT a.src_ip) FILTER (WHERE a.event_type='authentication_failure' AND a.src_ip IS NOT NULL
+                       AND EXISTS (SELECT 1 FROM security_events n WHERE n.src_ip=a.src_ip AND n.source_kind='network'
+                           AND n.event_type IN ('alert','crowdsec_alert'))) AS correlated_ips
+            FROM security_events a WHERE a.source_kind IN ('auth','system')
+        """).fetchone()
+        web_metrics = db.execute("""
+            SELECT count(*) AS events,
+                   count(*) FILTER (WHERE payload->'attributes'->>'status' IS NOT NULL) AS requests,
+                   count(*) FILTER (WHERE event_type IN ('web_http_error','web_server_error')) AS http_errors,
+                   count(DISTINCT w.src_ip) FILTER (WHERE w.src_ip IS NOT NULL AND w.event_type IN ('web_http_error','web_server_error')
+                       AND (EXISTS (SELECT 1 FROM security_events n WHERE n.src_ip=w.src_ip AND n.source_kind='network'
+                                    AND n.event_type IN ('alert','crowdsec_alert'))
+                            OR EXISTS (SELECT 1 FROM security_events a WHERE a.src_ip=w.src_ip AND a.event_type='authentication_failure'))) AS correlated_ips
+            FROM security_events w WHERE w.source_kind='web'
+        """).fetchone()
+        web_status_codes = db.execute("""
+            SELECT payload->'attributes'->>'status' AS status, count(*) AS count
+            FROM security_events WHERE source_kind='web' AND payload->'attributes'->>'status' IS NOT NULL
+            GROUP BY status ORDER BY count DESC, status LIMIT 10
+        """).fetchall()
+        web_top_paths = db.execute("""
+            SELECT payload->'attributes'->>'path' AS path, count(*) AS count
+            FROM security_events WHERE source_kind='web' AND payload->'attributes'->>'path' IS NOT NULL
+            GROUP BY path ORDER BY count DESC, path LIMIT 10
+        """).fetchall()
+        web_top_user_agents = db.execute("""
+            SELECT payload->'attributes'->>'user_agent' AS user_agent, count(*) AS count
+            FROM security_events WHERE source_kind='web' AND payload->'attributes'->>'user_agent' IS NOT NULL
+            GROUP BY user_agent ORDER BY count DESC, user_agent LIMIT 10
+        """).fetchall()
+        telemetry_rows = db.execute("""
+            SELECT DISTINCT ON (host_id) host_id, hostname, observed_at, payload
+            FROM security_events WHERE source_kind='telemetry' AND event_type='host_telemetry'
+            ORDER BY host_id, observed_at DESC NULLS LAST, ingest_id DESC
+        """).fetchall()
+        firewall_metrics = db.execute("""
+            SELECT count(*) FILTER (WHERE event_type='crowdsec_alert' AND payload->'attributes'->>'decision_type' IS NOT NULL) AS decisions,
+                   count(*) FILTER (WHERE event_type='crowdsec_alert' AND payload->'attributes'->>'decision_type' IS NOT NULL
+                       AND payload->'attributes'->>'decision_expires_at' IS NOT NULL
+                       AND (payload->'attributes'->>'decision_expires_at')::timestamptz > now()) AS active_decisions,
+                   count(*) FILTER (WHERE event_type='crowdsec_alert' AND payload->'attributes'->>'decision_type' IS NOT NULL
+                       AND payload->'attributes'->>'decision_expires_at' IS NOT NULL
+                       AND (payload->'attributes'->>'decision_expires_at')::timestamptz <= now()) AS expired_decisions,
+                   count(*) FILTER (WHERE event_type='crowdsec_alert' AND payload->'attributes'->>'decision_type' IS NOT NULL
+                       AND payload->'attributes'->>'decision_expires_at' IS NULL) AS decisions_without_expiry,
+                   count(*) FILTER (WHERE event_type='nginx_bouncer_block') AS nginx_blocks,
+                   count(*) FILTER (WHERE event_type='firewall_bouncer_error') AS bouncer_errors,
+                   count(*) FILTER (WHERE event_type='crowdsec_engine_error') AS crowdsec_engine_errors
+            FROM security_events WHERE source_kind='firewall'
+        """).fetchone()
+        firewall_actions = db.execute("""
+            SELECT payload->'attributes'->>'action' AS action,
+                   COALESCE(sum((payload->'attributes'->>'decision_count')::bigint), count(*)) AS count
+            FROM security_events WHERE event_type='firewall_bouncer_activity'
+            GROUP BY action ORDER BY action
+        """).fetchall()
+        nginx_response_metrics = db.execute("""
+            SELECT count(*) FILTER (WHERE payload->'attributes'->>'status'='403') AS responses_403,
+                   count(DISTINCT w.src_ip) FILTER (WHERE w.src_ip IS NOT NULL AND payload->'attributes'->>'status'='403'
+                       AND EXISTS (SELECT 1 FROM security_events d
+                           WHERE d.source_kind='firewall' AND d.event_type='crowdsec_alert' AND d.src_ip=w.src_ip
+                             AND d.observed_at <= w.observed_at
+                             AND (d.payload->'attributes'->>'decision_expires_at' IS NULL
+                                  OR (d.payload->'attributes'->>'decision_expires_at')::timestamptz >= w.observed_at))) AS correlated_ips
+            FROM security_events w WHERE w.source_kind='web' AND w.source_product LIKE 'nginx%'
+        """).fetchone()
+        ufw_rows = db.execute("""
+            SELECT DISTINCT ON (host_id) host_id, hostname, observed_at, payload
+            FROM security_events WHERE source_kind='firewall' AND event_type='ufw_rules_snapshot'
+            ORDER BY host_id, observed_at DESC NULLS LAST, ingest_id DESC
+        """).fetchall()
+        dns_metrics = db.execute("""
+            SELECT count(*) AS events,
+                   count(*) FILTER (WHERE event_type='dns_query') AS queries,
+                   count(*) FILTER (WHERE event_type='dns_response') AS responses,
+                   count(*) FILTER (WHERE event_type='dns_error') AS errors,
+                   count(DISTINCT payload->'attributes'->>'domain') FILTER (WHERE payload->'attributes'->>'domain' IS NOT NULL) AS domains,
+                   count(DISTINCT src_ip) FILTER (WHERE event_type='dns_query' AND src_ip IS NOT NULL) AS hosts
+            FROM security_events WHERE source_kind='dns'
+        """).fetchone()
+        dns_top_domains = db.execute("""
+            SELECT payload->'attributes'->>'domain' AS domain, count(*) AS count
+            FROM security_events WHERE source_kind='dns' AND event_type='dns_query'
+              AND payload->'attributes'->>'domain' IS NOT NULL
+            GROUP BY domain ORDER BY count DESC, domain LIMIT 10
+        """).fetchall()
+        dns_query_types = db.execute("""
+            SELECT payload->'attributes'->>'query_type' AS query_type, count(*) AS count
+            FROM security_events WHERE source_kind='dns' AND event_type='dns_query'
+              AND payload->'attributes'->>'query_type' IS NOT NULL
+            GROUP BY query_type ORDER BY count DESC, query_type LIMIT 10
+        """).fetchall()
+        dns_top_hosts = db.execute("""
+            SELECT src_ip AS hostname, count(*) AS count
+            FROM security_events WHERE source_kind='dns' AND event_type='dns_query' AND src_ip IS NOT NULL
+            GROUP BY src_ip ORDER BY count DESC, src_ip LIMIT 10
+        """).fetchall()
+        feed_status = db.execute("SELECT status,last_success_at,indicator_count,last_error FROM threat_feed_status WHERE provider='threatfox'").fetchone()
+        threat_countries = db.execute("""
+            SELECT payload->'attributes'->>'country' AS country, count(*) AS count,
+                   count(DISTINCT src_ip) FILTER (WHERE src_ip IS NOT NULL) AS ips
+            FROM security_events WHERE event_type='crowdsec_alert'
+              AND nullif(payload->'attributes'->>'country','') IS NOT NULL
+            GROUP BY country ORDER BY count DESC, country LIMIT 10
+        """).fetchall()
+        threat_asns = db.execute("""
+            SELECT payload->'attributes'->>'as_number' AS as_number,
+                   payload->'attributes'->>'as_name' AS as_name, count(*) AS count,
+                   count(DISTINCT src_ip) FILTER (WHERE src_ip IS NOT NULL) AS ips
+            FROM security_events WHERE event_type='crowdsec_alert'
+              AND nullif(payload->'attributes'->>'as_number','') IS NOT NULL
+            GROUP BY as_number, as_name ORDER BY count DESC, as_number LIMIT 10
+        """).fetchall()
+        threat_matches = db.execute("""
+            SELECT ti.indicator, ti.indicator_type, ti.value, ti.threat_type, ti.malware,
+                   ti.confidence, ti.first_seen, ti.last_seen, ti.reference,
+                   count(DISTINCT e.ingest_id) AS event_count,
+                   count(DISTINCT e.host_id) AS host_count,
+                   max(e.observed_at) AS last_observed_at,
+                   (array_agg(e.hostname ORDER BY e.observed_at DESC NULLS LAST, e.ingest_id DESC))[1] AS hostname,
+                   (array_agg(e.payload->'attributes'->>'country' ORDER BY e.observed_at DESC NULLS LAST, e.ingest_id DESC))[1] AS country,
+                   (array_agg(e.payload->'attributes'->>'as_number' ORDER BY e.observed_at DESC NULLS LAST, e.ingest_id DESC))[1] AS as_number,
+                   (array_agg(e.payload->'attributes'->>'as_name' ORDER BY e.observed_at DESC NULLS LAST, e.ingest_id DESC))[1] AS as_name
+            FROM threat_indicators ti
+            JOIN security_events e ON (
+                (ti.indicator_type IN ('ip','ip:port') AND (ti.value=e.src_ip::text OR ti.value=e.dest_ip::text))
+                OR (ti.indicator_type IN ('domain','fqdn','url') AND ti.value=lower(trim(trailing '.' from coalesce(e.payload->'attributes'->>'domain', e.payload->'attributes'->>'request_host', e.payload->'attributes'->'dns'->>'rrname', e.payload->'attributes'->'dns'->>'query', e.payload->'attributes'->'http'->>'hostname', ''))))
+            )
+            WHERE ti.provider='threatfox' AND (ti.first_seen IS NULL OR e.observed_at >= ti.first_seen)
+            GROUP BY ti.indicator,ti.indicator_type,ti.value,ti.threat_type,ti.malware,ti.confidence,ti.first_seen,ti.last_seen,ti.reference
+            ORDER BY max(e.observed_at) DESC NULLS LAST, count(DISTINCT e.ingest_id) DESC LIMIT 100
+        """).fetchall()
+        threat_totals = db.execute("""
+            SELECT count(DISTINCT ti.value) AS indicators,
+                   count(DISTINCT e.ingest_id) AS events,
+                   count(DISTINCT e.host_id) AS hosts
+            FROM threat_indicators ti JOIN security_events e ON (
+                (ti.indicator_type IN ('ip','ip:port') AND (ti.value=e.src_ip::text OR ti.value=e.dest_ip::text))
+                OR (ti.indicator_type IN ('domain','fqdn','url') AND ti.value=lower(trim(trailing '.' from coalesce(e.payload->'attributes'->>'domain', e.payload->'attributes'->>'request_host', e.payload->'attributes'->'dns'->>'rrname', e.payload->'attributes'->'dns'->>'query', e.payload->'attributes'->'http'->>'hostname', ''))))
+            ) WHERE ti.provider='threatfox' AND (ti.first_seen IS NULL OR e.observed_at >= ti.first_seen)
+        """).fetchone()
     recent_critical = []
     for row in recent_critical_events:
         item = dict(row)
         item["payload"] = item["payload"] if isinstance(item["payload"], dict) else json.loads(item["payload"])
         recent_critical.append(item)
+    latest_telemetry = []
+    for row in telemetry_rows:
+        payload = row["payload"] if isinstance(row["payload"], dict) else json.loads(row["payload"])
+        latest_telemetry.append({"host_id": row["host_id"], "hostname": row["hostname"],
+                                 "observed_at": row["observed_at"].isoformat() if row["observed_at"] else None,
+                                 "metrics": payload.get("attributes", {})})
+    ufw_hosts = []
+    for row in ufw_rows:
+        payload = row["payload"] if isinstance(row["payload"], dict) else json.loads(row["payload"])
+        attributes = payload.get("attributes", {})
+        ufw_hosts.append({
+            "host_id": row["host_id"], "hostname": row["hostname"],
+            "observed_at": row["observed_at"].isoformat() if row["observed_at"] else None,
+            "enabled": attributes.get("enabled"), "rule_count": int(attributes.get("rule_count", 0)),
+            "rules": attributes.get("rules", []),
+        })
     return {
         "volume_and_severity": {
             "events": totals["events"], "security_alerts": totals["security_alerts"], "hosts": totals["hosts"],
             "by_severity": [dict(row) for row in severity], "top_rules": [dict(row) for row in top_rules],
         },
         "recent_critical_events": recent_critical,
-        "effectiveness_and_response": {"status": "pending_bouncer_data", "note": "Requiere ingesta de decisiones y confirmaciones del bouncer."},
-        "impact_and_correlation": {"shared_suricata_crowdsec_ips": correlations["shared_ips"], "auth_correlation": "pending_auth_sources"},
+        "effectiveness_and_response": {"status": "available" if firewall_metrics["decisions"] or firewall_metrics["nginx_blocks"] or firewall_actions else "pending_bouncer_data", "note": "Las decisiones de CrowdSec se comparan con su vencimiento; los bloqueos se cuentan solo cuando el log del bouncer Nginx los registra."},
+        "impact_and_correlation": {"shared_suricata_crowdsec_ips": correlations["shared_ips"], "auth_correlation": "available" if auth_metrics["events"] else "pending_auth_sources"},
+        "authentication_and_system": {key: int(auth_metrics[key]) for key in ("events", "failed_logins", "successful_logins", "privilege_escalations", "service_errors", "correlated_ips")},
+        "web": {
+            "events": int(web_metrics["events"]), "requests": int(web_metrics["requests"]),
+            "http_errors": int(web_metrics["http_errors"]), "correlated_ips": int(web_metrics["correlated_ips"]),
+            "status_codes": [{"status": row["status"], "count": int(row["count"])} for row in web_status_codes],
+            "top_paths": [{"path": row["path"], "count": int(row["count"])} for row in web_top_paths],
+            "top_user_agents": [{"user_agent": row["user_agent"], "count": int(row["count"])} for row in web_top_user_agents],
+        },
+        "host_telemetry": {"samples": len(latest_telemetry), "latest": latest_telemetry},
+        "firewall": {
+            "decisions": int(firewall_metrics["decisions"]),
+            "active_decisions": int(firewall_metrics["active_decisions"]),
+            "expired_decisions": int(firewall_metrics["expired_decisions"]),
+            "decisions_without_expiry": int(firewall_metrics["decisions_without_expiry"]),
+            "nginx_blocks_observed": int(firewall_metrics["nginx_blocks"]),
+            "nginx_403_responses": int(nginx_response_metrics["responses_403"]),
+            "nginx_decision_correlated_ips": int(nginx_response_metrics["correlated_ips"]),
+            "bouncer_errors": int(firewall_metrics["bouncer_errors"]),
+            "crowdsec_engine_errors": int(firewall_metrics["crowdsec_engine_errors"]),
+            "bouncer_actions": [{"action": row["action"], "count": int(row["count"])} for row in firewall_actions],
+            "ufw_hosts": ufw_hosts,
+        },
+        "dns": {
+            "events": int(dns_metrics["events"]), "queries": int(dns_metrics["queries"]),
+            "responses": int(dns_metrics["responses"]), "errors": int(dns_metrics["errors"]),
+            "domains": int(dns_metrics["domains"]), "hosts": int(dns_metrics["hosts"]),
+            "top_domains": [{"domain": row["domain"], "count": int(row["count"])} for row in dns_top_domains],
+            "query_types": [{"query_type": row["query_type"], "count": int(row["count"])} for row in dns_query_types],
+            "top_hosts": [{"hostname": row["hostname"], "count": int(row["count"])} for row in dns_top_hosts],
+        },
+        "threat_intel": {
+            "provider": "ThreatFox",
+            "status": feed_status["status"] if feed_status else "not_configured",
+            "last_synced_at": feed_status["last_success_at"].isoformat() if feed_status and feed_status["last_success_at"] else None,
+            "indicators": int(feed_status["indicator_count"]) if feed_status else 0,
+            "matched_indicators": int(threat_totals["indicators"]),
+            "matched_events": int(threat_totals["events"]),
+            "affected_hosts": int(threat_totals["hosts"]),
+            "last_error": feed_status["last_error"] if feed_status else None,
+            "top_countries": [{"country": row["country"], "count": int(row["count"]), "ips": int(row["ips"])} for row in threat_countries],
+            "top_asns": [{"as_number": row["as_number"], "as_name": row["as_name"], "count": int(row["count"]), "ips": int(row["ips"])} for row in threat_asns],
+            "matches": [{
+                "indicator": row["indicator"], "indicator_type": row["indicator_type"], "value": row["value"],
+                "threat_type": row["threat_type"], "malware": row["malware"], "confidence": row["confidence"],
+                "first_seen": row["first_seen"].isoformat() if row["first_seen"] else None,
+                "last_seen": row["last_seen"].isoformat() if row["last_seen"] else None,
+                "reference": row["reference"], "event_count": int(row["event_count"]),
+                "host_count": int(row["host_count"]), "last_observed_at": row["last_observed_at"].isoformat() if row["last_observed_at"] else None,
+                "hostname": row["hostname"], "country": row["country"], "as_number": row["as_number"], "as_name": row["as_name"],
+            } for row in threat_matches],
+        },
         "sensor_health": {"agents": [dict(row) for row in agents]},
     }

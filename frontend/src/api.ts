@@ -1,4 +1,4 @@
-import type { AgentHealth, ReportSummary, SecurityEvent } from './types';
+import type { AgentHealth, MonthlyReport, ReportSummary, SecurityEvent } from './types';
 
 async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, { signal, headers: { Accept: 'application/json' } });
@@ -8,7 +8,22 @@ async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 export const api = {
   agents: (signal?: AbortSignal) => request<{ agents: AgentHealth[] }>('/api/v1/agents', signal),
-  events: (signal?: AbortSignal) => request<{ events: SecurityEvent[]; next_cursor: number }>('/api/v1/events?limit=100', signal),
+  events: (signal?: AbortSignal, sourceKinds?: string[], limit = 100) => {
+    const params = new URLSearchParams({ limit: String(limit), latest: 'true' });
+    sourceKinds?.forEach((kind) => params.append('source_kind', kind));
+    return request<{ events: SecurityEvent[]; next_cursor: number }>(`/api/v1/events?${params.toString()}`, signal);
+  },
   summary: (signal?: AbortSignal) => request<ReportSummary>('/api/v1/reports/summary', signal),
+  monthlyReport: async (sectionId: string, period: string, signal?: AbortSignal) => {
+    const response = await fetch(`/api/v1/reports/${encodeURIComponent(sectionId)}/${encodeURIComponent(period)}`, { signal, headers: { Accept: 'application/json' } });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Error al cargar el reporte (${response.status})`);
+    return response.json() as Promise<MonthlyReport>;
+  },
+  generateMonthlyReport: async (sectionId: string, period: string, signal?: AbortSignal) => {
+    const response = await fetch(`/api/v1/reports/${encodeURIComponent(sectionId)}/${encodeURIComponent(period)}`, { method: 'POST', signal, headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new Error(`Error al generar el reporte (${response.status})`);
+    return response.json() as Promise<MonthlyReport>;
+  },
   health: (signal?: AbortSignal) => request<{ status: string }>('/readyz', signal),
 };

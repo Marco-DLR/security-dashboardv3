@@ -17,25 +17,26 @@ function statusLabel(status: string) {
 export function Overview({ summary, agents, events, criticalEvents, summaryQueriedAt }: { summary: ReportSummary; agents: AgentHealth[]; events: SecurityEvent[]; criticalEvents: SecurityEvent[]; summaryQueriedAt: Date | null }) {
   const critical = summary.volume_and_severity.by_severity.filter((item) => item.severity === 1).reduce((sum, item) => sum + item.count, 0);
   const healthy = agents.filter((agent) => agent.status === 'healthy').length;
-  const activeSourceCount = agents.reduce((sum, agent) => sum + (agent.health.sources?.filter((source) => source.status === 'healthy').length ?? 0), 0);
+  const sources = agents.flatMap((agent) => agent.health.sources ?? []);
+  const activeSourceCount = sources.filter((source) => source.status === 'healthy').length;
   const latestEvents = events.slice(0, 6);
 
   return <div className="page-stack">
     <section className="welcome-row">
-      <div><div className="eyebrow"><span className="eyebrow-line" /> CENTRO DE OPERACIONES</div><h1>Resumen de seguridad</h1><p>Actividad reciente y estado de recolección en tu infraestructura.</p></div>
-      <div className="range-chip"><Clock3 size={15} /><span><strong>Todo el historial almacenado</strong><small>{summaryQueriedAt ? `Consulta del hub: ${formatQueryTime.format(summaryQueriedAt)}` : 'Esperando la primera consulta'}</small></span></div>
+      <div><h1>Resumen de seguridad</h1><p>Estado de tus agentes, sensores y últimos eventos recibidos.</p></div>
+      <div className="range-chip"><Clock3 size={15} /><span><strong>Historial almacenado</strong><small>{summaryQueriedAt ? `Actualizado ${formatQueryTime.format(summaryQueriedAt)}` : 'Esperando la primera consulta'}</small></span></div>
     </section>
 
     <section className="metric-grid" aria-label="Indicadores principales">
-      <MetricCard label="Eventos recolectados" value={summary.volume_and_severity.events.toLocaleString('es-MX')} detail="Todo el historial" tone="mint" icon={<Activity size={18} />} />
-      <MetricCard label="Alertas de seguridad" value={summary.volume_and_severity.security_alerts.toLocaleString('es-MX')} detail="Todo el historial · Suricata y CrowdSec" tone="amber" icon={<Siren size={18} />} />
+      <MetricCard label="Eventos recolectados" value={summary.volume_and_severity.events.toLocaleString('es-MX')} detail="Total almacenado en el hub" tone="mint" icon={<Activity size={18} />} />
+      <MetricCard label="Alertas de seguridad" value={summary.volume_and_severity.security_alerts.toLocaleString('es-MX')} detail="Red, autenticación y servicios · histórico" tone="amber" icon={<Siren size={18} />} />
       <MetricCard label="Severidad crítica" value={critical.toLocaleString('es-MX')} detail="Todo el historial · prioridad 1" tone="rose" icon={<CircleAlert size={18} />} />
-      <MetricCard label="Agentes operativos" value={`${healthy} / ${agents.length}`} detail={`${activeSourceCount} fuentes reportando ahora`} tone="blue" icon={<ShieldCheck size={18} />} />
+      <MetricCard label="Agentes operativos" value={`${healthy} / ${agents.length}`} detail={agents.length ? `${activeSourceCount} ${activeSourceCount === 1 ? 'fuente saludable' : 'fuentes saludables'}` : 'Aún no hay agentes conectados'} tone="blue" icon={<ShieldCheck size={18} />} />
     </section>
 
     <section className="panel critical-events-panel" aria-labelledby="critical-events-title">
-      <div className="panel-heading"><div><div className="section-kicker">PRIORIDAD 1 · MÁS RECIENTES</div><h2 id="critical-events-title">Alertas críticas</h2></div><span className="critical-event-count">{criticalEvents.length} en vista</span></div>
-      {criticalEvents.length === 0 ? <div className="critical-events-empty" role="status"><CircleAlert size={18} /><span>No hay eventos P1 registrados en el hub.</span></div> : <ol className="critical-event-list">
+      <div className="panel-heading"><div><h2 id="critical-events-title">Alertas críticas</h2><p className="panel-subtitle">Prioridad 1 · más recientes</p></div><span className="critical-event-count">{criticalEvents.length} en vista</span></div>
+      {criticalEvents.length === 0 ? <div className="critical-events-empty" role="status"><CircleAlert size={18} /><span>{agents.length === 0 ? 'Aún no hay agentes conectados; no se puede evaluar si existen alertas críticas.' : 'No hay eventos P1 registrados en el historial almacenado.'}</span></div> : <ol className="critical-event-list">
         {criticalEvents.map(({ event_id, observed_at, payload }) => <li key={event_id}>
           <div className="critical-event-mark"><CircleAlert size={16} /></div>
           <div className="critical-event-copy"><strong>{payload.rule_name || 'Evento sin regla'}</strong><span>{payload.host.hostname}{payload.src_ip ? ` · ${payload.src_ip}` : ''}</span></div>
@@ -47,7 +48,7 @@ export function Overview({ summary, agents, events, criticalEvents, summaryQueri
 
     <section className="dashboard-grid">
       <article className="panel trend-panel">
-        <div className="panel-heading"><div><div className="section-kicker">TELEMETRÍA</div><h2>Estado de la recolección</h2></div><span className="live-tag"><span /> ACTUAL</span></div>
+        <div className="panel-heading"><div><h2>Estado de la recolección</h2><p className="panel-subtitle">Salud reportada por los agentes</p></div><span className="live-tag"><span /> ACTUAL</span></div>
         <div className="trend-summary"><strong>{agents.length ? `${healthy} de ${agents.length}` : '0'}</strong><span>agentes operativos</span><span className="trend-note"><Zap size={14} /> Consulta automática activa</span></div>
         <div className="chart-wrap">
           <div className="chart-y-labels"><span>100%</span><span>75%</span><span>50%</span><span>25%</span><span>0%</span></div>
@@ -60,20 +61,20 @@ export function Overview({ summary, agents, events, criticalEvents, summaryQueri
       </article>
 
       <article className="panel sources-panel">
-        <div className="panel-heading"><div><div className="section-kicker">COBERTURA</div><h2>Salud de los sensores</h2></div><span className="plain-count">{activeSourceCount} fuentes</span></div>
+        <div className="panel-heading"><div><h2>Salud de los sensores</h2><p className="panel-subtitle">{activeSourceCount} activas de {sources.length} configuradas</p></div><span className="plain-count">{sources.length} en total</span></div>
         {agents.length === 0 ? <div className="compact-empty" role="status"><RadarEmpty /> <strong>Sin agentes registrados</strong><span>Agrega agentes al archivo de configuración del hub.</span></div> : <div className="sensor-list">
           {agents.flatMap((agent) => (agent.health.sources ?? []).map((source) => <div className="sensor-row" key={`${agent.agent_id}-${source.source_id}`}>
-            <div className="sensor-symbol"><Activity size={15} /></div><div className="sensor-copy"><strong>{source.source_id}</strong><span>{agent.agent_id} · {source.events_parsed.toLocaleString('es-MX')} eventos leídos</span></div>
+            <div className="sensor-symbol"><Activity size={15} /></div><div className="sensor-copy"><strong>{source.source_id}</strong><span>{agent.agent_id} · {source.events_parsed.toLocaleString('es-MX')} eventos procesados</span></div>
             <div className={`status-pill status-pill--${source.status}`}><i />{statusLabel(source.status)}</div>
           </div>))}
           {agents.every((agent) => !agent.health.sources?.length) && <div className="compact-empty"><Activity size={19} /><strong>Esperando el primer reporte</strong><span>El hub aún no recibe el estado de las fuentes.</span></div>}
         </div>}
-        <div className="panel-footnote"><span>Cola local</span><strong>{agents.reduce((sum, agent) => sum + (agent.health.queue_depth ?? 0), 0).toLocaleString('es-MX')} eventos pendientes</strong></div>
+        <div className="panel-footnote"><span>Eventos esperando entrega</span><strong>{agents.reduce((sum, agent) => sum + (agent.health.queue_depth ?? 0), 0).toLocaleString('es-MX')}</strong></div>
       </article>
     </section>
 
     <section className="panel events-panel">
-      <div className="panel-heading panel-heading--table"><div><div className="section-kicker">ACTIVIDAD RECIENTE</div><h2>Últimos eventos recibidos</h2></div><span className="plain-count">{events.length} cargados</span></div>
+      <div className="panel-heading panel-heading--table"><div><h2>Últimos eventos recibidos</h2><p className="panel-subtitle">Vista previa de la página cargada desde el hub</p></div><span className="plain-count">{events.length} cargados</span></div>
       {latestEvents.length === 0 ? <div className="empty-table" role="status"><Bell size={20} /><strong>Aún no hay eventos</strong><span>Cuando los agentes envíen registros, aparecerán aquí.</span></div> : <div className="table-scroll"><table><thead><tr><th>TIPO</th><th>EVENTO / REGLA</th><th>HOST</th><th>IP ORIGEN</th><th>HORA</th><th>SEVERIDAD</th></tr></thead><tbody>
         {latestEvents.map(({ event_id, observed_at, payload }) => <tr key={event_id}>
           <td><span className={`event-type event-type--${payload.event_type === 'alert' || payload.event_type === 'crowdsec_alert' ? 'alert' : 'traffic'}`}><i />{payload.event_type.replaceAll('_', ' ')}</span></td>
@@ -82,7 +83,7 @@ export function Overview({ summary, agents, events, criticalEvents, summaryQueri
         </tr>)}
       </tbody></table></div>}
     </section>
-    <div className="data-note"><ArrowDownRight size={14} /> Las variaciones respecto al periodo anterior se mostrarán cuando el hub exponga agregaciones temporales.</div>
+    <div className="data-note"><ArrowDownRight size={14} /> La vista de eventos contiene hasta 100 registros recientes; los totales de arriba abarcan todo lo almacenado.</div>
   </div>;
 }
 

@@ -14,6 +14,8 @@ class SourceConfig:
     product: str
     path: str
     format: str
+    mount_paths: tuple[str, ...] = ()
+    services: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -25,6 +27,7 @@ class AgentConfig:
     token: str
     database_path: Path
     poll_interval_seconds: float
+    telemetry_interval_seconds: int
     max_file_bytes: int
     max_queue_events: int
     tls_cert: Path
@@ -51,6 +54,9 @@ def load_config(path: str | Path) -> AgentConfig:
         raise ValueError("agent.poll_interval_seconds no puede ser menor a 0.25.")
 
     max_file_bytes = int(agent.get("max_file_bytes", 50 * 1024 * 1024))
+    telemetry_interval = int(agent.get("telemetry_interval_seconds", 60))
+    if telemetry_interval < 10:
+        raise ValueError("agent.telemetry_interval_seconds no puede ser menor a 10.")
     max_queue_events = int(agent.get("max_queue_events", 100_000))
     if max_file_bytes <= 0 or max_queue_events <= 0:
         raise ValueError("Los límites de archivo y cola deben ser positivos.")
@@ -64,8 +70,26 @@ def load_config(path: str | Path) -> AgentConfig:
         source_format = str(item["format"])
         if source_id in seen_ids:
             raise ValueError(f"source_id repetido: {source_id}")
-        if source_format not in {"suricata_eve", "crowdsec_json"}:
+        if source_format not in {"suricata_eve", "crowdsec_json", "auth_syslog", "web_access", "web_error", "host_telemetry", "nginx_bouncer", "crowdsec_firewall_bouncer", "ufw_rules", "dnsmasq_syslog", "crowdsec_log", "crowdsec_metadata"}:
             raise ValueError(f"Formato no soportado para {source_id}: {source_format}")
+        if source_format == "host_telemetry" and kind != "telemetry":
+            raise ValueError(f"host_telemetry requiere kind = 'telemetry' para {source_id}")
+        if source_format in {"nginx_bouncer", "crowdsec_firewall_bouncer"} and kind != "firewall":
+            raise ValueError(f"Los logs de bouncer requieren kind = 'firewall' para {source_id}")
+        if source_format == "ufw_rules" and kind != "firewall":
+            raise ValueError(f"ufw_rules requiere kind = 'firewall' para {source_id}")
+        if source_format == "dnsmasq_syslog" and kind != "dns":
+            raise ValueError(f"dnsmasq_syslog requiere kind = 'dns' para {source_id}")
+        if source_format == "crowdsec_log" and kind != "firewall":
+            raise ValueError(f"crowdsec_log requiere kind = 'firewall' para {source_id}")
+        if source_format == "crowdsec_metadata" and kind != "system":
+            raise ValueError(f"crowdsec_metadata requiere kind = 'system' para {source_id}")
+        if source_format != "host_telemetry" and not item.get("path"):
+            raise ValueError(f"path es obligatorio para {source_id}")
+        if source_format == "auth_syslog" and kind not in {"auth", "system"}:
+            raise ValueError(f"auth_syslog requiere kind = 'auth' o 'system' para {source_id}")
+        if source_format in {"web_access", "web_error"} and kind != "web":
+            raise ValueError(f"Los formatos de proxy requieren kind = 'web' para {source_id}")
         if kind not in allowed_kinds:
             raise ValueError(f"Tipo de fuente no soportado para {source_id}: {kind}")
         seen_ids.add(source_id)
@@ -73,8 +97,10 @@ def load_config(path: str | Path) -> AgentConfig:
             source_id=source_id,
             kind=kind,
             product=str(item["product"]),
-            path=str(item["path"]),
+            path=str(item.get("path", "")),
             format=source_format,
+            mount_paths=tuple(str(value) for value in item.get("mount_paths", ["/"])),
+            services=tuple(str(value) for value in item.get("services", [])),
         ))
 
     if not sources:
@@ -91,6 +117,7 @@ def load_config(path: str | Path) -> AgentConfig:
         token=token,
         database_path=database_path,
         poll_interval_seconds=poll_interval,
+        telemetry_interval_seconds=telemetry_interval,
         max_file_bytes=max_file_bytes,
         max_queue_events=max_queue_events,
         tls_cert=tls_cert,
