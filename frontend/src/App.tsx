@@ -78,7 +78,7 @@ export default function App() {
         : page === 'hosts'
           ? <Hosts agents={agents} />
           : page === 'reports'
-            ? <Reports summary={summary} />
+        ? <Reports summary={summary} demoMode={demoMode} />
             : page === 'information'
               ? <Information onNavigate={setPage} />
               : <SourceDetail source={plannedSourcesById[page]} agents={agents} events={page === 'authentication' ? authEvents : page === 'web' ? webEvents : page === 'firewall' ? firewallEvents : page === 'dns' ? dnsEvents : []} summary={summary} />

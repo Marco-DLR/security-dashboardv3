@@ -40,6 +40,7 @@ export const demoAgents: AgentHealth[] = [
 export function withDemoSummary(summary: ReportSummary): ReportSummary {
   return {
     ...summary,
+    sensor_health: { ...summary.sensor_health, agents: demoAgents },
     recent_critical_events: demoEvents.filter((event) => event.payload.severity === 1),
     volume_and_severity: { ...summary.volume_and_severity, events: 248, security_alerts: 31, hosts: 2, by_severity: [{ severity: 1, count: 2 }, { severity: 2, count: 8 }, { severity: 3, count: 21 }], top_rules: [{ rule_name: 'crowdsecurity/ssh-bf', count: 12 }, { rule_name: 'ET WEB_SERVER Possible CVE Exploit Attempt', count: 8 }, { rule_name: 'OpenSSH: autenticación fallida', count: 6 }] },
     authentication_and_system: { ...summary.authentication_and_system, events: 19, failed_logins: 7, successful_logins: 10, privilege_escalations: 1, service_errors: 1, correlated_ips: 1 },

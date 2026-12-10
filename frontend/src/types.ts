@@ -43,6 +43,7 @@ export type SecurityEvent = {
 
 export type MonthlyReport = {
   section_id: string;
+  host_id?: string;
   title: string;
   period: string;
   starts_at: string;

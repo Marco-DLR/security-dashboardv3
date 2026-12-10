@@ -25,5 +25,16 @@ export const api = {
     if (!response.ok) throw new Error(`Error al generar el reporte (${response.status})`);
     return response.json() as Promise<MonthlyReport>;
   },
+  hostMonthlyReport: async (hostId: string, period: string, signal?: AbortSignal) => {
+    const response = await fetch(`/api/v1/reports/hosts/${encodeURIComponent(hostId)}/${encodeURIComponent(period)}`, { signal, headers: { Accept: 'application/json' } });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Error al cargar el reporte del servidor (${response.status})`);
+    return response.json() as Promise<MonthlyReport>;
+  },
+  generateHostMonthlyReport: async (hostId: string, period: string) => {
+    const response = await fetch(`/api/v1/reports/hosts/${encodeURIComponent(hostId)}/${encodeURIComponent(period)}`, { method: 'POST', headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new Error(`Error al generar el reporte del servidor (${response.status})`);
+    return response.json() as Promise<MonthlyReport>;
+  },
   health: (signal?: AbortSignal) => request<{ status: string }>('/readyz', signal),
 };
