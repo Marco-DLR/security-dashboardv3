@@ -1,4 +1,4 @@
-import { BookOpen, Cable, CheckCircle2, Database, FileCode2, HardDrive, KeyRound, Server, ShieldCheck } from 'lucide-react';
+import { BookOpen, Cable, CheckCircle2, Database, Download, FileCode2, FileText, HardDrive, KeyRound, Server, ShieldCheck } from 'lucide-react';
 import { plannedSources } from '../data/sources';
 import type { Page, SourcePage } from '../types';
 
@@ -69,6 +69,11 @@ export function Information({ onNavigate }: { onNavigate: (page: Page) => void }
           <div><strong>Lectura de fuentes</strong><span>Los agentes procesan los archivos locales y envían eventos normalizados; el hub no necesita SSH hacia los hosts.</span></div>
         </div>
       </article>
+    </section>
+
+    <section className="panel information-example-report">
+      <div className="information-section-heading"><span className="information-example-icon"><FileText size={17} /></span><div><h2>Ejemplo de reporte mensual</h2><p>Una muestra del resumen de seguridad, hallazgos, cobertura y recomendaciones.</p></div></div>
+      <div className="information-example-action"><span>PDF · Noviembre 2026 · Contiene datos ficticios; no representa actividad real.</span><a className="button-secondary" href="/reportes/ejemplo-reporte-mensual-demostracion.pdf" download="yankuilotl-reporte-demostracion-noviembre-2026.pdf"><Download size={15} />Descargar ejemplo</a></div>
     </section>
 
     <section className="panel information-documents">

@@ -9,6 +9,7 @@ import { Reports } from './pages/Reports';
 import { Information } from './pages/Information';
 import { SourceDetail } from './pages/SourceDetail';
 import { plannedSourcesById } from './data/sources';
+import { demoAgents, demoEvents, withDemoSummary } from './data/demo';
 import type { AgentHealth, Page, ReportSummary, SecurityEvent } from './types';
 
 const pageTitles: Record<Page, string> = {
@@ -22,6 +23,7 @@ function LoadingState() {
 }
 
 export default function App() {
+  const demoMode = new URLSearchParams(window.location.search).get('demo') === '1';
   const [page, setPage] = useState<Page>('overview');
   const [agents, setAgents] = useState<AgentHealth[]>([]);
   const [events, setEvents] = useState<SecurityEvent[]>([]);
@@ -42,13 +44,13 @@ export default function App() {
     try {
       const [health, agentData, eventData, authEventData, webEventData, firewallEventData, dnsEventData, reportData] = await Promise.all([api.health(signal), api.agents(signal), api.events(signal), api.events(signal, ['auth', 'system']), api.events(signal, ['web']), api.events(signal, ['firewall']), api.events(signal, ['dns']), api.summary(signal)]);
       setHubOnline(health.status === 'ok');
-      setAgents(agentData.agents);
-      setEvents(eventData.events);
-      setAuthEvents(authEventData.events);
-      setWebEvents(webEventData.events);
-      setFirewallEvents(firewallEventData.events);
-      setDnsEvents(dnsEventData.events);
-      setSummary(reportData);
+      setAgents(demoMode ? demoAgents : agentData.agents);
+      setEvents(demoMode ? demoEvents : eventData.events);
+      setAuthEvents(demoMode ? demoEvents.filter((event) => event.payload.source.kind === 'auth') : authEventData.events);
+      setWebEvents(demoMode ? demoEvents.filter((event) => event.payload.source.kind === 'web') : webEventData.events);
+      setFirewallEvents(demoMode ? demoEvents.filter((event) => event.payload.source.kind === 'crowdsec') : firewallEventData.events);
+      setDnsEvents(demoMode ? demoEvents.filter((event) => event.payload.source.kind === 'dns') : dnsEventData.events);
+      setSummary(demoMode ? withDemoSummary(reportData) : reportData);
       setSummaryQueriedAt(new Date());
       setError('');
     } catch (cause) {
@@ -87,9 +89,10 @@ export default function App() {
     <main className="main-shell">
       <header className="topbar"><div className="topbar-left"><button className="icon-button menu-button" aria-label="Abrir menú" onClick={() => setMenuOpen(true)}><Menu size={19} /></button><div className="breadcrumb"><span>YANKUILOTL</span><b>/</b><strong>{pageTitles[page]}</strong></div></div><div className="topbar-actions"><span className={`connection-state ${hubOnline ? 'connection-state--online' : ''}`} role="status"><i />{hubOnline ? 'Hub conectado' : 'Hub sin conexión'}</span><button className="refresh-button" onClick={() => void refresh()} disabled={refreshing} aria-label="Actualizar datos"><RefreshCw size={15} className={refreshing ? 'spin' : ''} /><span>{refreshing ? 'Actualizando' : 'Actualizar'}</span></button></div></header>
       {error && <div className="global-error" role="alert"><WifiOff size={16} /><span>{error} · Los datos visibles pueden estar desactualizados.</span><button onClick={() => void refresh()} className="text-button">Reintentar</button></div>}
+      {demoMode && <div className="demo-banner" role="status"><span className="demo-banner-dot" /><strong>VISTA DE DEMOSTRACIÓN</strong><span>Datos ficticios para mostrar la interfaz. No se guardan en el hub.</span></div>}
       <div className="content-shell">
         {loading ? <LoadingState /> : content ?? <div className="panel fatal-state"><Wifi size={22} /><strong>No se pudieron cargar los datos</strong><span>{error || 'El hub aún no está disponible.'}</span><button className="button-primary" onClick={() => void refresh()}>Reintentar conexión</button></div>}
-        <footer className="app-footer"><span>YANKUILOTL SOC</span><span>Datos servidos por el hub central</span><span>·</span><span>v1.0.1 · Hecho por Marco de la Rosa</span></footer>
+        <footer className="app-footer"><div className="footer-brand"><strong>YANKUILOTL SOC</strong><span>Datos servidos por el hub central</span></div><div className="footer-meta"><span className="footer-version">v1.0.1</span><span className="footer-credit"><span>Hecho por</span><strong>Marco de la Rosa</strong></span></div></footer>
       </div>
     </main>
   </div>;
