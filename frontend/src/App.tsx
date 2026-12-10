@@ -25,6 +25,8 @@ function LoadingState() {
 export default function App() {
   const demoMode = new URLSearchParams(window.location.search).get('demo') === '1';
   const [page, setPage] = useState<Page>('overview');
+  const [allAgents, setAllAgents] = useState<AgentHealth[]>([]);
+  const [selectedHostId, setSelectedHostId] = useState('');
   const [agents, setAgents] = useState<AgentHealth[]>([]);
   const [events, setEvents] = useState<SecurityEvent[]>([]);
   const [authEvents, setAuthEvents] = useState<SecurityEvent[]>([]);
@@ -42,15 +44,19 @@ export default function App() {
   const refresh = useCallback(async (signal?: AbortSignal) => {
     setRefreshing(true);
     try {
-      const [health, agentData, eventData, authEventData, webEventData, firewallEventData, dnsEventData, reportData] = await Promise.all([api.health(signal), api.agents(signal), api.events(signal), api.events(signal, ['auth', 'system']), api.events(signal, ['web']), api.events(signal, ['firewall']), api.events(signal, ['dns']), api.summary(signal)]);
+      const hostId = selectedHostId || undefined;
+      const [health, agentData, eventData, authEventData, webEventData, firewallEventData, dnsEventData, reportData] = await Promise.all([api.health(signal), api.agents(signal), api.events(signal, undefined, 100, hostId), api.events(signal, ['auth', 'system'], 100, hostId), api.events(signal, ['web'], 100, hostId), api.events(signal, ['firewall'], 100, hostId), api.events(signal, ['dns'], 100, hostId), api.summary(signal, hostId)]);
       setHubOnline(health.status === 'ok');
-      setAgents(demoMode ? demoAgents : agentData.agents);
-      setEvents(demoMode ? demoEvents : eventData.events);
-      setAuthEvents(demoMode ? demoEvents.filter((event) => event.payload.source.kind === 'auth') : authEventData.events);
-      setWebEvents(demoMode ? demoEvents.filter((event) => event.payload.source.kind === 'web') : webEventData.events);
-      setFirewallEvents(demoMode ? demoEvents.filter((event) => event.payload.source.kind === 'crowdsec') : firewallEventData.events);
-      setDnsEvents(demoMode ? demoEvents.filter((event) => event.payload.source.kind === 'dns') : dnsEventData.events);
-      setSummary(demoMode ? withDemoSummary(reportData) : reportData);
+      const nextAgents = demoMode ? demoAgents : agentData.agents;
+      const scopedDemoEvents = selectedHostId ? demoEvents.filter((event) => event.agent_id === selectedHostId) : demoEvents;
+      setAllAgents(nextAgents);
+      setAgents(selectedHostId ? nextAgents.filter((agent) => agent.agent_id === selectedHostId) : nextAgents);
+      setEvents(demoMode ? scopedDemoEvents : eventData.events);
+      setAuthEvents(demoMode ? scopedDemoEvents.filter((event) => event.payload.source.kind === 'auth') : authEventData.events);
+      setWebEvents(demoMode ? scopedDemoEvents.filter((event) => event.payload.source.kind === 'web') : webEventData.events);
+      setFirewallEvents(demoMode ? scopedDemoEvents.filter((event) => event.payload.source.kind === 'crowdsec') : firewallEventData.events);
+      setDnsEvents(demoMode ? scopedDemoEvents.filter((event) => event.payload.source.kind === 'dns') : dnsEventData.events);
+      setSummary(demoMode ? withDemoSummary(reportData, selectedHostId || undefined) : reportData);
       setSummaryQueriedAt(new Date());
       setError('');
     } catch (cause) {
@@ -61,7 +67,7 @@ export default function App() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [demoMode, selectedHostId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -72,22 +78,22 @@ export default function App() {
 
   const content = summary
     ? page === 'overview'
-      ? <Overview summary={summary} agents={agents} events={events} criticalEvents={summary.recent_critical_events} summaryQueriedAt={summaryQueriedAt} />
+      ? <Overview summary={summary} agents={agents} events={events} criticalEvents={summary.recent_critical_events} summaryQueriedAt={summaryQueriedAt} selectedHostId={selectedHostId} />
       : page === 'events'
         ? <Events events={events} />
         : page === 'hosts'
           ? <Hosts agents={agents} />
           : page === 'reports'
-        ? <Reports summary={summary} demoMode={demoMode} />
+        ? <Reports summary={summary} demoMode={demoMode} selectedHostId={selectedHostId} />
             : page === 'information'
               ? <Information onNavigate={setPage} />
-              : <SourceDetail source={plannedSourcesById[page]} agents={agents} events={page === 'authentication' ? authEvents : page === 'web' ? webEvents : page === 'firewall' ? firewallEvents : page === 'dns' ? dnsEvents : []} summary={summary} demoMode={demoMode} />
+              : <SourceDetail source={plannedSourcesById[page]} agents={agents} events={page === 'authentication' ? authEvents : page === 'web' ? webEvents : page === 'firewall' ? firewallEvents : page === 'dns' ? dnsEvents : []} summary={summary} demoMode={demoMode} selectedHostId={selectedHostId} />
     : null;
 
   return <div className="app-shell">
     <Sidebar page={page} onNavigate={setPage} open={menuOpen} onClose={() => setMenuOpen(false)} />
     <main className="main-shell">
-      <header className="topbar"><div className="topbar-left"><button className="icon-button menu-button" aria-label="Abrir menú" onClick={() => setMenuOpen(true)}><Menu size={19} /></button><div className="breadcrumb"><span>YANKUILOTL</span><b>/</b><strong>{pageTitles[page]}</strong></div></div><div className="topbar-actions"><span className={`connection-state ${hubOnline ? 'connection-state--online' : ''}`} role="status"><i />{hubOnline ? 'Hub conectado' : 'Hub sin conexión'}</span><button className="refresh-button" onClick={() => void refresh()} disabled={refreshing} aria-label="Actualizar datos"><RefreshCw size={15} className={refreshing ? 'spin' : ''} /><span>{refreshing ? 'Actualizando' : 'Actualizar'}</span></button></div></header>
+      <header className="topbar"><div className="topbar-left"><button className="icon-button menu-button" aria-label="Abrir menú" onClick={() => setMenuOpen(true)}><Menu size={19} /></button><div className="breadcrumb"><span>YANKUILOTL</span><b>/</b><strong>{pageTitles[page]}</strong></div></div><div className="topbar-actions">{page !== 'information' && <label className="global-host-filter"><span>Host</span><select aria-label="Filtrar todos los apartados por host" value={selectedHostId} onChange={(event) => setSelectedHostId(event.target.value)}><option value="">Todos los hosts</option>{allAgents.map((agent) => <option key={agent.agent_id} value={agent.agent_id}>{agent.agent_id}</option>)}</select></label>}<span className={`connection-state ${hubOnline ? 'connection-state--online' : ''}`} role="status"><i />{hubOnline ? 'Hub conectado' : 'Hub sin conexión'}</span><button className="refresh-button" onClick={() => void refresh()} disabled={refreshing} aria-label="Actualizar datos"><RefreshCw size={15} className={refreshing ? 'spin' : ''} /><span>{refreshing ? 'Actualizando' : 'Actualizar'}</span></button></div></header>
       {error && <div className="global-error" role="alert"><WifiOff size={16} /><span>{error} · Los datos visibles pueden estar desactualizados.</span><button onClick={() => void refresh()} className="text-button">Reintentar</button></div>}
       {demoMode && <div className="demo-banner" role="status"><span className="demo-banner-dot" /><strong>VISTA DE DEMOSTRACIÓN</strong><span>Datos ficticios para mostrar la interfaz. No se guardan en el hub.</span></div>}
       <div className="content-shell">

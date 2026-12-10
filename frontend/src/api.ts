@@ -8,12 +8,13 @@ async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 export const api = {
   agents: (signal?: AbortSignal) => request<{ agents: AgentHealth[] }>('/api/v1/agents', signal),
-  events: (signal?: AbortSignal, sourceKinds?: string[], limit = 100) => {
+  events: (signal?: AbortSignal, sourceKinds?: string[], limit = 100, hostId?: string) => {
     const params = new URLSearchParams({ limit: String(limit), latest: 'true' });
+    if (hostId) params.set('host_id', hostId);
     sourceKinds?.forEach((kind) => params.append('source_kind', kind));
     return request<{ events: SecurityEvent[]; next_cursor: number }>(`/api/v1/events?${params.toString()}`, signal);
   },
-  summary: (signal?: AbortSignal) => request<ReportSummary>('/api/v1/reports/summary', signal),
+  summary: (signal?: AbortSignal, hostId?: string) => request<ReportSummary>(`/api/v1/reports/summary${hostId ? `?host_id=${encodeURIComponent(hostId)}` : ''}`, signal),
   monthlyReport: async (sectionId: string, period: string, signal?: AbortSignal) => {
     const response = await fetch(`/api/v1/reports/${encodeURIComponent(sectionId)}/${encodeURIComponent(period)}`, { signal, headers: { Accept: 'application/json' } });
     if (response.status === 404) return null;

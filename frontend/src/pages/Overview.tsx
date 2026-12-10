@@ -14,7 +14,7 @@ function statusLabel(status: string) {
   return status === 'healthy' ? 'Operativo' : status === 'degraded' ? 'Degradado' : status === 'offline' ? 'Sin conexión' : 'Desconocido';
 }
 
-export function Overview({ summary, agents, events, criticalEvents, summaryQueriedAt }: { summary: ReportSummary; agents: AgentHealth[]; events: SecurityEvent[]; criticalEvents: SecurityEvent[]; summaryQueriedAt: Date | null }) {
+export function Overview({ summary, agents, events, criticalEvents, summaryQueriedAt, selectedHostId }: { summary: ReportSummary; agents: AgentHealth[]; events: SecurityEvent[]; criticalEvents: SecurityEvent[]; summaryQueriedAt: Date | null; selectedHostId?: string }) {
   const critical = summary.volume_and_severity.by_severity.filter((item) => item.severity === 1).reduce((sum, item) => sum + item.count, 0);
   const healthy = agents.filter((agent) => agent.status === 'healthy').length;
   const sources = agents.flatMap((agent) => agent.health.sources ?? []);
@@ -23,7 +23,7 @@ export function Overview({ summary, agents, events, criticalEvents, summaryQueri
 
   return <div className="page-stack">
     <section className="welcome-row">
-      <div><h1>Resumen de seguridad</h1><p>Estado de tus agentes, sensores y últimos eventos recibidos.</p></div>
+      <div><h1>Resumen de seguridad</h1><p>{selectedHostId ? `Estado, sensores y eventos de ${selectedHostId}.` : 'Estado de tus agentes, sensores y últimos eventos recibidos.'}</p></div>
       <div className="range-chip"><Clock3 size={15} /><span><strong>Historial almacenado</strong><small>{summaryQueriedAt ? `Actualizado ${formatQueryTime.format(summaryQueriedAt)}` : 'Esperando la primera consulta'}</small></span></div>
     </section>
 

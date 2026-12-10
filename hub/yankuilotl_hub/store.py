@@ -452,8 +452,17 @@ def query_events(database_url: str, *, after: int = 0, limit: int = 100, host_id
     return result
 
 
-def report_summary(database_url: str) -> dict[str, Any]:
+def report_summary(database_url: str, *, host_id: str | None = None) -> dict[str, Any]:
     with connect(database_url) as db:
+        # Shadow the base relation for this connection so every summary query,
+        # including correlations, uses the same host scope without duplicating
+        # subtly different filters across the report's SQL statements.
+        if host_id:
+            db.execute(
+                "CREATE TEMP TABLE security_events ON COMMIT DROP AS "
+                "SELECT * FROM public.security_events WHERE host_id=%s",
+                (host_id,),
+            )
         totals = db.execute("""
             SELECT count(*) AS events,
                    count(*) FILTER (WHERE event_type IN ('alert','crowdsec_alert','crowdsec_engine_error','authentication_failure','privilege_escalation','service_error','web_http_error','web_server_error','nginx_bouncer_block','dns_error')) AS security_alerts,
@@ -472,7 +481,11 @@ def report_summary(database_url: str) -> dict[str, Any]:
             SELECT rule_name, count(*) AS count FROM security_events
             WHERE rule_name IS NOT NULL AND source_kind <> 'web' GROUP BY rule_name ORDER BY count DESC LIMIT 10
         """).fetchall()
-        agents = db.execute("SELECT agent_id, status, health, last_seen_at, last_error FROM agents ORDER BY agent_id").fetchall()
+        agents = db.execute(
+            "SELECT agent_id, status, health, last_seen_at, last_error FROM agents "
+            "WHERE (%s::text IS NULL OR agent_id=%s) ORDER BY agent_id",
+            (host_id, host_id),
+        ).fetchall()
         correlations = db.execute("""
             SELECT count(DISTINCT s.src_ip) AS shared_ips FROM security_events s
             WHERE s.src_ip IS NOT NULL AND s.source_product='suricata'

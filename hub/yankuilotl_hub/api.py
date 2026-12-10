@@ -103,8 +103,8 @@ def create_app(config_path=None) -> FastAPI:
         return {"events": rows, "next_cursor": next_cursor}
 
     @app.get("/api/v1/reports/summary")
-    def summary():
-        return store.report_summary(config.database_url)
+    def summary(host_id: str | None = Query(default=None, min_length=1, max_length=128)):
+        return store.report_summary(config.database_url, host_id=host_id)
 
     @app.get("/api/v1/reports/hosts/{host_id}/{period}")
     def host_monthly_report(host_id: str = Path(..., min_length=1, max_length=128), period: str = Path(..., min_length=7, max_length=7)):

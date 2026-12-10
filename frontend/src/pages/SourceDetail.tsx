@@ -274,7 +274,7 @@ function TelemetryOverview({ source, agents, summary }: { source: PlannedSource;
   </>;
 }
 
-export function SourceDetail({ source, agents = [], events = [], summary, demoMode = false }: { source: PlannedSource; agents?: AgentHealth[]; events?: SecurityEvent[]; summary?: ReportSummary; demoMode?: boolean }) {
+export function SourceDetail({ source, agents = [], events = [], summary, demoMode = false, selectedHostId = '' }: { source: PlannedSource; agents?: AgentHealth[]; events?: SecurityEvent[]; summary?: ReportSummary; demoMode?: boolean; selectedHostId?: string }) {
   const Icon = source.icon;
   const available = source.implementationAvailable === true;
 
@@ -284,8 +284,8 @@ export function SourceDetail({ source, agents = [], events = [], summary, demoMo
       <div className="range-chip"><CircleDashed size={15} /><span>{available ? 'Disponible para configurar' : 'Por implementar'}</span></div>
     </section>
 
-    <MonthlyReport sectionId={source.id} title={`Reporte de sección · ${source.title}`} demoMode={demoMode} />
-    <HostMonthlyReport sectionId={source.id} sectionTitle={`Reporte de ${source.title} por servidor`} hosts={agents} demoMode={demoMode} />
+    <MonthlyReport sectionId={source.id} hostId={selectedHostId || undefined} title={selectedHostId ? `Reporte de ${source.title} · ${selectedHostId}` : `Reporte de sección · ${source.title}`} demoMode={demoMode} />
+    {!selectedHostId && <HostMonthlyReport sectionId={source.id} sectionTitle={`Reporte de ${source.title} por servidor`} hosts={agents} demoMode={demoMode} />}
 
     <section className="integration-status panel" aria-label="Estado de la integración">
       <span className="integration-status-icon"><Icon size={21} /></span>
