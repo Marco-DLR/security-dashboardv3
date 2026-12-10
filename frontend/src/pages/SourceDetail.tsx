@@ -1,4 +1,5 @@
 import { CircleDashed, ListChecks, Target } from 'lucide-react';
+import { useState } from 'react';
 import { MonthlyReport } from '../components/MonthlyReport';
 import { HostMonthlyReport } from '../components/HostMonthlyReport';
 import type { PlannedSource } from '../data/sources';
@@ -277,6 +278,7 @@ function TelemetryOverview({ source, agents, summary }: { source: PlannedSource;
 export function SourceDetail({ source, agents = [], events = [], summary, demoMode = false, selectedHostId = '' }: { source: PlannedSource; agents?: AgentHealth[]; events?: SecurityEvent[]; summary?: ReportSummary; demoMode?: boolean; selectedHostId?: string }) {
   const Icon = source.icon;
   const available = source.implementationAvailable === true;
+  const [moreOpen, setMoreOpen] = useState(false);
 
   return <div className="page-stack">
     <section className="welcome-row">
@@ -287,29 +289,34 @@ export function SourceDetail({ source, agents = [], events = [], summary, demoMo
     <MonthlyReport sectionId={source.id} hostId={selectedHostId || undefined} title={selectedHostId ? `Reporte de ${source.title} · ${selectedHostId}` : `Reporte de sección · ${source.title}`} demoMode={demoMode} />
     {!selectedHostId && <HostMonthlyReport sectionId={source.id} sectionTitle={`Reporte de ${source.title} por servidor`} hosts={agents} demoMode={demoMode} />}
 
-    <section className="integration-status panel" aria-label="Estado de la integración">
-      <span className="integration-status-icon"><Icon size={21} /></span>
-      <div><h2>{available ? source.id === 'threat_intel' ? 'Enriquecimiento CTI disponible' : 'Recolector disponible' : 'Integración pendiente'}</h2><p>{available ? source.id === 'web' ? 'El agente lee los logs Nginx access.log y error.log. Configura web-access y web-error, y despliega la actualización en cada host.' : source.id === 'telemetry' ? 'El agente registra CPU, memoria, discos, tráfico de red y presencia de procesos configurados. Agrega host-telemetry en agent.toml y despliega la actualización.' : source.id === 'firewall' ? 'El agente lee reglas guardadas de UFW y los logs del firewall bouncer y de Nginx. Configura ufw-rules, concede lectura a /etc/ufw y despliega el agente.' : source.id === 'dns' ? 'El agente analiza consultas, respuestas y errores de dnsmasq desde syslog. Habilita log-queries, configura dnsmasq-queries y despliega la actualización.' : source.id === 'threat_intel' ? 'El hub descarga indicadores recientes de ThreatFox cuando se configura una Auth-Key y los cruza con eventos guardados localmente.' : 'El agente ya puede leer y normalizar estos logs. Habilita linux-auth y linux-syslog en agent.toml y despliega la actualización en cada host.' : 'Esta fuente todavía no envía datos al hub ni aparece en los reportes.'}</p></div>
-      <span className={`planned-source-status ${available ? 'planned-source-status--available' : ''}`}><i />{available ? source.id === 'threat_intel' ? 'Configurar feed' : 'Configurar agente' : 'Por implementar'}</span>
-    </section>
-
-    <section className="integration-detail-grid">
-      <article className="panel integration-detail">
-        <div className="integration-detail-heading"><ListChecks size={17} /><h2>Datos que incluirá</h2></div>
-        <ul>{source.signals.map((signal) => <li key={signal}>{signal}</li>)}</ul>
-      </article>
-      <article className="panel integration-detail">
-        <div className="integration-detail-heading"><Target size={17} /><h2>Aporte al reporte</h2></div>
-        <p>{source.reportImpact}</p>
-        <h3>Métricas relacionadas</h3>
-        <ul>{source.metrics.map((metric) => <li key={metric}>{metric}</li>)}</ul>
-      </article>
-    </section>
     {source.id === 'authentication' && <AuthenticationOverview source={source} agents={agents} events={events} />}
     {source.id === 'web' && summary && <WebOverview source={source} agents={agents} events={events} summary={summary} />}
     {source.id === 'telemetry' && summary && <TelemetryOverview source={source} agents={agents} summary={summary} />}
     {source.id === 'firewall' && summary && <FirewallOverview source={source} agents={agents} events={events} summary={summary} />}
     {source.id === 'dns' && summary && <DNSOverview source={source} agents={agents} events={events} summary={summary} />}
     {source.id === 'threat_intel' && summary && <ThreatIntelOverview summary={summary} />}
+
+    <details className="source-more" open={moreOpen} onToggle={(event) => setMoreOpen(event.currentTarget.open)}>
+      <summary><span className="source-more-label">{moreOpen ? 'Ver menos' : 'Ver más'}</span><span className="source-more-symbol" aria-hidden="true">{moreOpen ? '−' : '+'}</span></summary>
+      <div className="source-more-content">
+        <section className="integration-status panel" aria-label="Estado de la integración">
+          <span className="integration-status-icon"><Icon size={21} /></span>
+          <div><h2>{available ? source.id === 'threat_intel' ? 'Enriquecimiento CTI disponible' : 'Recolector disponible' : 'Integración pendiente'}</h2><p>{available ? source.id === 'web' ? 'El agente lee los logs Nginx access.log y error.log. Configura web-access y web-error, y despliega la actualización en cada host.' : source.id === 'telemetry' ? 'El agente registra CPU, memoria, discos, tráfico de red y presencia de procesos configurados. Agrega host-telemetry en agent.toml y despliega la actualización.' : source.id === 'firewall' ? 'El agente lee reglas guardadas de UFW y los logs del firewall bouncer y de Nginx. Configura ufw-rules, concede lectura a /etc/ufw y despliega el agente.' : source.id === 'dns' ? 'El agente analiza consultas, respuestas y errores de dnsmasq desde syslog. Habilita log-queries, configura dnsmasq-queries y despliega la actualización.' : source.id === 'threat_intel' ? 'El hub descarga indicadores recientes de ThreatFox cuando se configura una Auth-Key y los cruza con eventos guardados localmente.' : 'El agente ya puede leer y normalizar estos logs. Habilita linux-auth y linux-syslog en agent.toml y despliega la actualización en cada host.' : 'Esta fuente todavía no envía datos al hub ni aparece en los reportes.'}</p></div>
+          <span className={`planned-source-status ${available ? 'planned-source-status--available' : ''}`}><i />{available ? source.id === 'threat_intel' ? 'Configurar feed' : 'Configurar agente' : 'Por implementar'}</span>
+        </section>
+        <section className="integration-detail-grid">
+          <article className="panel integration-detail">
+            <div className="integration-detail-heading"><ListChecks size={17} /><h2>Datos que incluirá</h2></div>
+            <ul>{source.signals.map((signal) => <li key={signal}>{signal}</li>)}</ul>
+          </article>
+          <article className="panel integration-detail">
+            <div className="integration-detail-heading"><Target size={17} /><h2>Aporte al reporte</h2></div>
+            <p>{source.reportImpact}</p>
+            <h3>Métricas relacionadas</h3>
+            <ul>{source.metrics.map((metric) => <li key={metric}>{metric}</li>)}</ul>
+          </article>
+        </section>
+      </div>
+    </details>
   </div>;
 }

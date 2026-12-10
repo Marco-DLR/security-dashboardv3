@@ -156,6 +156,17 @@ h1 { color: #edf3f5; font: 700 25px 'Segoe UI Variable', 'Segoe UI', sans-serif;
 .integration-detail h3 + ul { margin-top: 0; }
 .integration-detail li { position: relative; padding-left: 17px; color: #b2c0c8; font-size: 12px; line-height: 1.5; }
 .integration-detail li::before { position: absolute; left: 1px; color: var(--mint); content: '•'; }
+.source-more { margin-top: 4px; border: 1px solid var(--border-soft); border-radius: 8px; background: #0b1722; }
+.source-more > summary { display: flex; min-height: 48px; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; color: var(--mint); font-size: 12px; font-weight: 600; cursor: pointer; list-style: none; }
+.source-more > summary::-webkit-details-marker { display: none; }
+.source-more > summary::marker { content: ''; }
+.source-more > summary:hover { background: #10212c; }
+.source-more > summary:focus-visible { outline: 2px solid var(--mint); outline-offset: -3px; border-radius: 8px; }
+.source-more-symbol { display: inline-grid; width: 20px; height: 20px; place-items: center; border: 1px solid var(--mint-border); border-radius: 50%; font-size: 15px; line-height: 1; }
+.source-more[open] > summary { border-bottom: 1px solid var(--border-soft); }
+.source-more-content { display: grid; gap: 12px; padding: 14px; }
+.source-more-content .integration-detail { min-height: 0; }
+.source-more-content .integration-status.panel { margin: 0; }
 .auth-health-panel { padding-bottom: 10px; }
 .auth-source-list { display: grid; margin-top: 12px; }
 .auth-source-row { display: grid; grid-template-columns: 8px minmax(150px, .8fr) minmax(180px, 1.4fr) max-content; align-items: center; gap: 10px; min-height: 42px; border-top: 1px solid #1a2b38; color: #aab8c0; font-size: 11px; }
