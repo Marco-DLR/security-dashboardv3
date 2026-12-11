@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, Download, FileText, Printer, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, CircleDashed, Download, FileText, RefreshCw } from 'lucide-react';
 import { api } from '../api';
+import { downloadReportPdf } from './reportPdf';
 import type { MonthlyReport as MonthlyReportData } from '../types';
 
 const MONTHS_AVAILABLE = 24;
@@ -49,6 +50,8 @@ export function MonthlyReport({ sectionId, sectionTitle, hosts, lockedHostId = '
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [error, setError] = useState('');
   const [justGenerated, setJustGenerated] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   useEffect(() => { setScope(lockedHostId); }, [lockedHostId]);
 
@@ -116,12 +119,18 @@ export function MonthlyReport({ sectionId, sectionTitle, hosts, lockedHostId = '
     URL.revokeObjectURL(url);
   }
 
-  function printReport() {
+  async function exportPdf() {
     const panel = panelRef.current;
-    if (!panel) return;
-    panel.classList.add('monthly-report-print-target');
-    window.addEventListener('afterprint', () => panel.classList.remove('monthly-report-print-target'), { once: true });
-    window.print();
+    if (!panel || !report) return;
+    setExporting(true);
+    setExportError('');
+    try {
+      await downloadReportPdf(panel, `yankuilotl-${reportKey}-${report.period}.pdf`);
+    } catch (cause) {
+      setExportError(cause instanceof Error ? `No se pudo crear el PDF: ${cause.message}` : 'No se pudo crear el PDF.');
+    } finally {
+      setExporting(false);
+    }
   }
 
   let status: JSX.Element;
@@ -134,13 +143,13 @@ export function MonthlyReport({ sectionId, sectionTitle, hosts, lockedHostId = '
   } else if (!report) {
     status = <div className="report-status" role="status"><CircleDashed size={17} /><div><strong>Aún no hay reporte de {monthLabel(period).toLowerCase()} para {scopeLabel}.</strong><span>Se calcula con los eventos guardados de ese mes y queda disponible para descargarlo después.</span></div><div className="report-status-actions"><button className="button-primary" onClick={() => void generate()} disabled={generating}><FileText size={15} />{generating ? 'Generando…' : 'Generar reporte'}</button></div></div>;
   } else {
-    status = <div className="report-status report-status--ready" role="status"><CheckCircle2 size={17} /><div><strong>{justGenerated ? 'Reporte generado' : 'Reporte listo'} · {monthLabel(report.period)}</strong><span>Generado el {formatDate(report.generated_at)} · {scopeLabel}</span></div>
+    status = <div className="report-status report-status--ready" role="status"><CheckCircle2 size={17} /><div><strong>{justGenerated ? 'Reporte generado' : 'Reporte listo'} · {monthLabel(report.period)}</strong><span>Generado el {formatDate(report.generated_at)} · {scopeLabel}</span>{exportError && <span className="report-status-error" role="alert">{exportError}</span>}</div>
       <div className="report-status-actions">
-        <button className="button-primary" onClick={printReport}><Printer size={15} />Descargar PDF</button>
+        <button className="button-primary" onClick={() => void exportPdf()} disabled={exporting || generating}><Download size={15} />{exporting ? 'Creando PDF…' : 'Descargar PDF'}</button>
         <button className="button-secondary" onClick={download}><Download size={15} />JSON</button>
         {confirmRegenerate
-          ? <span className="report-confirm"><span>¿Reemplazar el reporte guardado?</span><button className="button-secondary" onClick={() => void generate()} disabled={generating}>{generating ? 'Generando…' : 'Sí, regenerar'}</button><button className="text-button" onClick={() => setConfirmRegenerate(false)}>Cancelar</button></span>
-          : <button className="text-button" onClick={() => setConfirmRegenerate(true)}><RefreshCw size={14} />Regenerar</button>}
+          ? <span className="report-confirm"><span>¿Reemplazar el reporte guardado?</span><button className="button-secondary" onClick={() => void generate()} disabled={generating}>{generating ? 'Generando…' : 'Sí, regenerar'}</button><button className="link-button" onClick={() => setConfirmRegenerate(false)}>Cancelar</button></span>
+          : <button className="link-button" onClick={() => setConfirmRegenerate(true)}><RefreshCw size={14} />Regenerar</button>}
       </div>
     </div>;
   }

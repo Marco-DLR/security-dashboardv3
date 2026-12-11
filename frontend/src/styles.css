@@ -402,8 +402,12 @@ tbody tr:hover { background: #12222e; }
 .print-only { display: none; }
 .welcome-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .reports-trigger { min-height: 36px; font-size: 12px; }
-.text-button { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 6px; border: 0; background: none; color: var(--muted); font-size: 11px; cursor: pointer; }
-.text-button:hover { color: var(--mint); }
+.link-button { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 6px; border: 0; background: none; color: var(--muted); font-size: 11px; cursor: pointer; }
+.link-button:hover { color: var(--mint); }
+/* Filas de las listas del reporte (hijos directos de cada tarjeta) y barras del volumen diario. */
+.monthly-report-list:not(.monthly-report-timeline):not(.monthly-report-events) > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid #152633; color: #aebdc6; font-size: 11px; }
+.monthly-report-list:not(.monthly-report-timeline):not(.monthly-report-events) > div > span, .monthly-report-list:not(.monthly-report-timeline):not(.monthly-report-events) > div > code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.monthly-report-list.monthly-report-timeline > div:not(.table-scroll) > div { display: grid; grid-template-columns: 58px minmax(40px, 1fr) 42px; align-items: center; }
 .icon-step { display: inline-grid; place-items: center; width: 38px; height: 38px; flex: none; border: 1px solid #304655; border-radius: 6px; background: #10202c; color: #c1cdd4; cursor: pointer; }
 .icon-step:hover:not(:disabled) { border-color: var(--mint-border); color: var(--mint); }
 .icon-step:disabled { opacity: .4; cursor: default; }
@@ -424,6 +428,7 @@ tbody tr:hover { background: #12222e; }
 .report-status--ready strong { color: var(--mint); }
 .report-status--error { border-style: solid; border-color: #5a3330; background: #221615; }
 .report-status--error > svg, .report-status--error strong { color: #e99a91; }
+.report-status .report-status-error { color: #e99a91; }
 .report-status-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .report-status-actions .button-primary, .report-status-actions .button-secondary { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; }
 .report-status-actions button:disabled { opacity: .55; cursor: wait; }
@@ -463,67 +468,60 @@ tbody tr:hover { background: #12222e; }
 .monthly-report-events { overflow: hidden; }
 .monthly-report-footnote { color: #8295a2; font-size: 10px; line-height: 1.5; }
 @page { size: letter; margin: 0; }
-@media print {
-  *, *::before, *::after { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-  html, body { width: auto !important; min-width: 0 !important; margin: 0 !important; overflow: visible !important; background: #fff !important; }
-  body * { visibility: hidden !important; }
-  .monthly-report-panel.monthly-report-print-target,
-  .monthly-report-panel.monthly-report-print-target * { visibility: visible !important; }
-  .monthly-report-panel.monthly-report-print-target {
-    position: absolute !important; inset: 0 auto auto 0 !important; display: block !important;
-    width: 100% !important; max-width: none !important; min-height: 0 !important; margin: 0 !important;
-    padding: 13mm 14mm 14mm !important; overflow: visible !important; border: 0 !important;
-    border-radius: 0 !important; background: #fff !important; color: #17232d !important;
-    box-shadow: none !important; font-family: 'Segoe UI', Arial, sans-serif !important;
-  }
-  .monthly-report-print-brand { display: flex !important; align-items: center; gap: 10px; min-height: 42px; margin: -13mm -14mm 13px; padding: 8mm 14mm 5mm; border-bottom: 2px solid #88fce7; background: #0b1622 !important; color: #fff !important; }
-  .monthly-report-print-brand img { display: block; width: 30px; height: 30px; border-radius: 5px; background: #fff; }
-  .monthly-report-print-brand div { display: grid; gap: 3px; }
-  .monthly-report-print-brand strong { color: #fff; font: 700 10px 'Segoe UI', Arial, sans-serif; letter-spacing: 1px; }
-  .monthly-report-print-brand div span { color: #b7c9cb; font-size: 7px; letter-spacing: .7px; text-transform: uppercase; }
-  .monthly-report-print-kind { margin-left: auto; padding: 5px 8px; border: 1px solid #88fce7; border-radius: 3px; color: #88fce7; font: 600 7px var(--mono); letter-spacing: .6px; }
-  .monthly-report-panel.monthly-report-print-target { gap: 9px !important; }
-  .monthly-report-heading { justify-content: flex-start !important; margin: 0 0 5px; padding-bottom: 8px; border-bottom: 1px solid #d9e3e5; }
-  .monthly-report-heading > div { gap: 0 !important; }
-  .monthly-report-heading .report-icon, .monthly-report-heading label, .monthly-report-actions, .monthly-report-message { display: none !important; }
-  .monthly-report-controls, .report-status { display: none !important; }
-  .print-only { display: inline !important; }
-  .report-drawer-layer, .report-drawer, .report-drawer-body { position: static !important; overflow: visible !important; width: auto !important; height: auto !important; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; animation: none !important; }
-  .report-drawer-header, .report-drawer-scrim { display: none !important; }
-  .monthly-report-heading h2 { color: #17232d !important; font-size: 17px !important; letter-spacing: -.2px; }
-  .monthly-report-heading p { margin-top: 3px !important; color: #60717b !important; font-size: 8px !important; }
-  .monthly-report-content { display: grid !important; gap: 8px !important; }
-  .monthly-report-meta { gap: 24px !important; padding: 8px 10px !important; border-color: #b7ded8 !important; border-radius: 4px !important; background: #e8f8f5 !important; }
-  .monthly-report-meta span { color: #60717b !important; font-size: 7px !important; }
-  .monthly-report-meta strong { color: #17232d !important; font-size: 9px !important; }
-  .monthly-report-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 7px !important; }
-  .monthly-report-metrics .metric-card { min-height: 59px !important; padding: 8px !important; border: 1px solid #d9e3e5 !important; border-top: 2px solid #88fce7 !important; border-radius: 4px !important; background: #f5f9f9 !important; }
-  .monthly-report-metrics .metric-label { color: #60717b !important; font-size: 7px !important; }
-  .monthly-report-metrics .metric-value { margin-top: 5px !important; color: #17232d !important; font-size: 17px !important; }
-  .monthly-report-columns { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 7px !important; }
-  .monthly-report-list { min-width: 0 !important; padding: 8px !important; border-color: #d9e3e5 !important; border-radius: 4px !important; background: #fff !important; break-inside: avoid; page-break-inside: avoid; }
-  .monthly-report-list h3 { margin: 0 0 5px !important; padding-bottom: 4px; border-bottom: 1px solid #b7ded8; color: #17232d !important; font-size: 8px !important; }
-  .monthly-report-list > div:not(.table-scroll) > div { gap: 8px !important; padding: 4px 0 !important; border-color: #e5ebed !important; color: #46535c !important; font-size: 7px !important; }
-  .monthly-report-list > div > div > span, .monthly-report-list > div > div > code { overflow: visible !important; text-overflow: clip !important; white-space: normal !important; overflow-wrap: anywhere; }
-  .monthly-report-list strong { flex: none; color: #17232d !important; font-size: 7px !important; }
-  .monthly-report-list p { color: #60717b !important; font-size: 8px !important; }
-  .monthly-report-timeline > div > div { gap: 6px !important; }
-  .monthly-report-timeline time { color: #60717b !important; font-size: 7px !important; }
-  .monthly-report-timeline i { height: 5px !important; background: #e7efef !important; }
-  .monthly-report-timeline b { background: #45b9a8 !important; }
-  .monthly-report-events { overflow: visible !important; }
-  .monthly-report-events .table-scroll { max-height: none !important; overflow: visible !important; }
-  .monthly-report-events table { width: 100% !important; min-width: 0 !important; border-collapse: collapse; table-layout: fixed; }
-  .monthly-report-events thead { display: table-header-group; }
-  .monthly-report-events tr { break-inside: avoid; page-break-inside: avoid; }
-  .monthly-report-events th { padding: 5px 4px !important; border: 0 !important; background: #0b1622 !important; color: #fff !important; font-size: 6.5px !important; }
-  .monthly-report-events td { padding: 5px 4px !important; border-bottom: 1px solid #d9e3e5 !important; color: #33424a !important; font-size: 6.5px !important; overflow-wrap: anywhere; }
-  .monthly-report-events th:first-child, .monthly-report-events td:first-child { width: 18%; }
-  .monthly-report-events th:nth-child(2), .monthly-report-events td:nth-child(2) { width: 14%; }
-  .monthly-report-events th:nth-child(3), .monthly-report-events td:nth-child(3) { width: 16%; }
-  .monthly-report-events th:nth-child(4), .monthly-report-events td:nth-child(4) { width: 15%; }
-  .monthly-report-footnote { padding: 7px 9px; border-left: 2px solid #45b9a8; background: #f2f7f7; color: #60717b !important; font-size: 7px !important; }
-}
+/* Exportación a PDF (reportPdf.ts): estilo claro de documento aplicado a una copia fuera de pantalla. */
+.pdf-export { position: absolute; top: 0; left: -10000px; z-index: -1; background: #fff; pointer-events: none; }
+.pdf-export *, .pdf-export *::before, .pdf-export *::after { animation: none !important; transition: none !important; }
+.pdf-export .monthly-report-panel { position: static !important; display: block !important; width: 100% !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 13mm 14mm 14mm !important; overflow: visible !important; border: 0 !important; border-radius: 0 !important; background: #fff !important; color: #17232d !important; box-shadow: none !important; font-family: 'Segoe UI', Arial, sans-serif !important; }
+.pdf-export .monthly-report-panel > * + * { margin-top: 9px; }
+.pdf-export .monthly-report-print-brand { display: flex !important; align-items: center; gap: 10px; min-height: 42px; margin: -13mm -14mm 13px; padding: 8mm 14mm 5mm; border-bottom: 2px solid #88fce7; background: #0b1622 !important; color: #fff !important; }
+.pdf-export .monthly-report-print-brand img { display: block; width: 30px; height: 30px; border-radius: 5px; background: #fff; }
+.pdf-export .monthly-report-print-brand div { display: grid; gap: 3px; }
+.pdf-export .monthly-report-print-brand strong { color: #fff; font: 700 10px 'Segoe UI', Arial, sans-serif; letter-spacing: 1px; }
+.pdf-export .monthly-report-print-brand div span { color: #b7c9cb; font-size: 7px; letter-spacing: .7px; text-transform: uppercase; }
+.pdf-export .monthly-report-print-kind { margin-left: auto; padding: 5px 8px; border: 1px solid #88fce7; border-radius: 3px; color: #88fce7; font: 600 7px var(--mono); letter-spacing: .6px; }
+.pdf-export .monthly-report-heading { justify-content: flex-start !important; margin: 0 0 5px; padding-bottom: 8px; border-bottom: 1px solid #d9e3e5; }
+.pdf-export .monthly-report-heading > div { gap: 0 !important; }
+.pdf-export .monthly-report-heading .report-icon, .pdf-export .monthly-report-heading label, .pdf-export .monthly-report-actions, .pdf-export .monthly-report-message { display: none !important; }
+.pdf-export .monthly-report-controls, .pdf-export .report-status { display: none !important; }
+.pdf-export .print-only { display: inline !important; }
+.pdf-export .monthly-report-heading h2 { color: #17232d !important; font-size: 17px !important; letter-spacing: -.2px; }
+.pdf-export .monthly-report-heading p { margin-top: 3px !important; color: #60717b !important; font-size: 8px !important; }
+.pdf-export .monthly-report-content { display: grid !important; gap: 8px !important; }
+.pdf-export .monthly-report-meta { gap: 24px !important; padding: 8px 10px !important; border-color: #b7ded8 !important; border-radius: 4px !important; background: #e8f8f5 !important; }
+.pdf-export .monthly-report-meta span { color: #60717b !important; font-size: 7px !important; }
+.pdf-export .monthly-report-meta strong { color: #17232d !important; font-size: 9px !important; }
+.pdf-export .monthly-report-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 7px !important; }
+.pdf-export .monthly-report-metrics .metric-card { min-height: 59px !important; padding: 8px !important; border: 1px solid #d9e3e5 !important; border-top: 2px solid #88fce7 !important; border-radius: 4px !important; background: #f5f9f9 !important; }
+.pdf-export .monthly-report-metrics .metric-label { color: #60717b !important; font-size: 7px !important; }
+.pdf-export .monthly-report-metrics .metric-value { margin-top: 5px !important; color: #17232d !important; font-size: 17px !important; }
+.pdf-export .monthly-report-columns { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 7px !important; }
+.pdf-export .monthly-report-list { min-width: 0 !important; padding: 8px !important; border-color: #d9e3e5 !important; border-radius: 4px !important; background: #fff !important; break-inside: avoid; page-break-inside: avoid; }
+.pdf-export .monthly-report-list h3 { margin: 0 0 5px !important; padding-bottom: 4px; border-bottom: 1px solid #b7ded8; color: #17232d !important; font-size: 8px !important; }
+.pdf-export .monthly-report-list > div:not(.table-scroll) > div { gap: 8px !important; padding: 4px 0 !important; border-color: #e5ebed !important; color: #46535c !important; font-size: 7px !important; }
+.pdf-export .monthly-report-list:not(.monthly-report-timeline):not(.monthly-report-events) > div { gap: 8px !important; padding: 4px 0 !important; border-color: #e5ebed !important; color: #46535c !important; font-size: 7px !important; }
+.pdf-export .monthly-report-list:not(.monthly-report-timeline):not(.monthly-report-events) > div > span, .pdf-export .monthly-report-list:not(.monthly-report-timeline):not(.monthly-report-events) > div > code { overflow: visible !important; text-overflow: clip !important; white-space: normal !important; overflow-wrap: anywhere; }
+.pdf-export .monthly-report-list > div > div > span, .pdf-export .monthly-report-list > div > div > code { overflow: visible !important; text-overflow: clip !important; white-space: normal !important; overflow-wrap: anywhere; }
+.pdf-export .monthly-report-list strong { flex: none; color: #17232d !important; font-size: 7px !important; }
+.pdf-export .monthly-report-list p { color: #60717b !important; font-size: 8px !important; }
+.pdf-export .monthly-report-timeline > div > div { gap: 6px !important; grid-template-columns: 44px minmax(40px, 1fr) 42px !important; padding: 3px 0 !important; }
+.pdf-export .monthly-report-timeline time { color: #60717b !important; font-size: 7px !important; }
+.pdf-export .monthly-report-timeline i { height: 5px !important; background: #e7efef !important; }
+.pdf-export .monthly-report-timeline b { background: #45b9a8 !important; }
+.pdf-export .monthly-report-events { overflow: visible !important; }
+.pdf-export .monthly-report-events .table-scroll { max-height: none !important; overflow: visible !important; }
+.pdf-export .monthly-report-events table { width: 100% !important; min-width: 0 !important; border-collapse: collapse; table-layout: fixed; }
+.pdf-export .monthly-report-events thead { display: table-header-group; }
+.pdf-export .monthly-report-events tr { break-inside: avoid; page-break-inside: avoid; }
+.pdf-export .monthly-report-events th { padding: 5px 4px !important; border: 0 !important; background: #0b1622 !important; color: #fff !important; font-size: 6.5px !important; }
+.pdf-export .monthly-report-events table { white-space: normal !important; }
+.pdf-export .monthly-report-events th, .pdf-export .monthly-report-events td { height: auto !important; vertical-align: middle; }
+.pdf-export .monthly-report-events td { border-top: 0 !important; padding: 5px 4px !important; border-bottom: 1px solid #d9e3e5 !important; color: #33424a !important; font-size: 6.5px !important; overflow-wrap: anywhere; }
+.pdf-export .monthly-report-events th:first-child, .pdf-export .monthly-report-events td:first-child { width: 18%; }
+.pdf-export .monthly-report-events th:nth-child(2), .pdf-export .monthly-report-events td:nth-child(2) { width: 14%; }
+.pdf-export .monthly-report-events th:nth-child(3), .pdf-export .monthly-report-events td:nth-child(3) { width: 16%; }
+.pdf-export .monthly-report-events th:nth-child(4), .pdf-export .monthly-report-events td:nth-child(4) { width: 15%; }
+.pdf-export .monthly-report-footnote { padding: 7px 9px; border-left: 2px solid #45b9a8; background: #f2f7f7; color: #60717b !important; font-size: 7px !important; }
+
 @media (max-width: 760px) {
   .monthly-report-panel { padding: 13px; }
   .monthly-report-heading { align-items: start; flex-direction: column; }
