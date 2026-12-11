@@ -322,6 +322,14 @@ def replace_threat_indicators(database_url: str, indicators: list[dict[str, Any]
             db.execute("""
                 INSERT INTO threat_indicators(provider,indicator,indicator_type,value,threat_type,malware,confidence,first_seen,last_seen,reference,updated_at)
                 VALUES('threatfox',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                ON CONFLICT(provider, indicator) DO UPDATE SET
+                    first_seen=LEAST(threat_indicators.first_seen, excluded.first_seen),
+                    last_seen=GREATEST(threat_indicators.last_seen, excluded.last_seen),
+                    confidence=GREATEST(threat_indicators.confidence, excluded.confidence),
+                    malware=COALESCE(threat_indicators.malware, excluded.malware),
+                    threat_type=COALESCE(threat_indicators.threat_type, excluded.threat_type),
+                    reference=COALESCE(threat_indicators.reference, excluded.reference),
+                    updated_at=excluded.updated_at
             """, (item["indicator"], item["indicator_type"], item["value"], item.get("threat_type"),
                   item.get("malware"), item.get("confidence"), _as_datetime(item.get("first_seen")),
                   _as_datetime(item.get("last_seen")), item.get("reference"), now))

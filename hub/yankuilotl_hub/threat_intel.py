@@ -77,6 +77,28 @@ def _normalized_indicator(record):
     }
 
 
+def _merge_duplicate_indicators(indicators):
+    """ThreatFox puede repetir el mismo IOC en varias entradas (p. ej. varias familias de malware).
+    Se conserva una sola fila por indicador combinando sus datos."""
+    merged = {}
+    for item in indicators:
+        current = merged.get(item["indicator"])
+        if current is None:
+            merged[item["indicator"]] = dict(item)
+            continue
+        firsts = [value for value in (current["first_seen"], item["first_seen"]) if value]
+        lasts = [value for value in (current["last_seen"], item["last_seen"]) if value]
+        current["first_seen"] = min(firsts) if firsts else None
+        current["last_seen"] = max(lasts) if lasts else None
+        confidences = [value for value in (current["confidence"], item["confidence"]) if value is not None]
+        current["confidence"] = max(confidences) if confidences else None
+        for key in ("malware", "threat_type"):
+            if item[key] and item[key] not in (current[key] or "").split(", "):
+                current[key] = f"{current[key]}, {item[key]}"[:128] if current[key] else item[key]
+        current["reference"] = current["reference"] or item["reference"]
+    return list(merged.values())
+
+
 def sync_threatfox(database_url: str, auth_key: str) -> int:
     with httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), follow_redirects=False) as client:
         response = client.post(
@@ -99,6 +121,7 @@ def sync_threatfox(database_url: str, auth_key: str) -> int:
             parsed = _normalized_indicator(record)
             if parsed:
                 indicators.append(parsed)
+    indicators = _merge_duplicate_indicators(indicators)
     store.replace_threat_indicators(database_url, indicators)
     return len(indicators)
 
