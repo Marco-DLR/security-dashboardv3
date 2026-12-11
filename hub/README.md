@@ -9,6 +9,7 @@ Requiere Python 3.11+ y PostgreSQL. Copia `hub.example.toml` a `/etc/yankuilotl-
 ```text
 YANKUILOTL_DATABASE_URL=postgresql://yankuilotl:CAMBIAR@db-host/yankuilotl
 YANKUILOTL_EVENT_RETENTION_DAYS=60
+YANKUILOTL_TRAFFIC_RETENTION_DAYS=7
 YANKUILOTL_AGENT_TOKEN_WEB_01=<token-individual-del-agente>
 YANKUILOTL_AGENT_TOKEN_SENSOR_02=<token-individual-del-agente>
 # Opcional: Auth-Key de ThreatFox para enriquecer eventos sin enviar observables externos.
@@ -17,7 +18,7 @@ YANKUILOTL_THREATFOX_AUTH_KEY=<auth-key>
 
 El usuario y la contraseña de PostgreSQL deben provisionarse fuera del repositorio. Cada agente necesita una credencial distinta. HTTPS valida el certificado del nodo; `ca_file` puede fijar una CA específica cuando corresponda.
 
-El hub elimina automáticamente cada 24 horas los eventos con más de 60 días (según `observed_at`, o `collected_at` cuando no tienen fecha observada) y los errores de ingesta con más de ese plazo. La primera purga corre al iniciar el hub. El valor se configura con `YANKUILOTL_EVENT_RETENTION_DAYS` (1–3650; 60 por defecto) en `.env`. Los reportes mensuales guardados se conservan; generar uno después de que sus eventos hayan vencido ya no recupera esos eventos. La purga usa lotes para limitar el tamaño de cada transacción. PostgreSQL reutiliza el espacio liberado internamente mediante VACUUM/autovacuum, pero eliminar filas no siempre reduce inmediatamente el tamaño del volumen en el sistema operativo.
+El hub elimina automáticamente cada 24 horas los eventos con más de 60 días (según `observed_at`, o `collected_at` cuando no tienen fecha observada) y los errores de ingesta con más de ese plazo. La primera purga corre al iniciar el hub. El valor se configura con `YANKUILOTL_EVENT_RETENTION_DAYS` (1–3650; 60 por defecto) en `.env`. Los reportes mensuales guardados se conservan; generar uno después de que sus eventos hayan vencido ya no recupera esos eventos. La purga usa lotes para limitar el tamaño de cada transacción. Los eventos de tráfico detallado de Suricata (`http`, `dns` y `tls`) tienen una retención más corta: `YANKUILOTL_TRAFFIC_RETENTION_DAYS` (1–3650; 7 por defecto; si supera la retención general se aplica la general). Los agentes solo envían alertas de Suricata por defecto; estos tipos llegan únicamente mientras se habilitan en `event_types` para una investigación, y la purga diaria los elimina después de ese plazo. PostgreSQL reutiliza el espacio liberado internamente mediante VACUUM/autovacuum, pero eliminar filas no siempre reduce inmediatamente el tamaño del volumen en el sistema operativo.
 
 En Docker Desktop, la red del host y la red del contenedor no son la misma. Para consultar nodos Tailscale, usa la capa opcional `docker-compose.tailnet.yml`: conecta un contenedor Tailscale con identidad propia al tailnet y hace que el hub use su proxy SOCKS5. Requiere una auth key creada en el panel de Tailscale, guardada solo en `.env` como `TS_AUTHKEY`, y persistencia del volumen `tailscale_state`.
 

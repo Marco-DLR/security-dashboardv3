@@ -43,5 +43,10 @@ export const api = {
     if (!response.ok) throw new Error(`Error al generar el reporte del servidor (${response.status})`);
     return response.json() as Promise<MonthlyReport>;
   },
+  savedReportPeriods: (sectionId: string, hostId?: string, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ section_id: sectionId });
+    if (hostId) params.set('host_id', hostId);
+    return request<{ periods: Array<{ period: string; generated_at: string | null }> }>(`/api/v1/reports/saved-periods?${params.toString()}`, signal);
+  },
   health: (signal?: AbortSignal) => request<{ status: string }>('/readyz', signal),
 };

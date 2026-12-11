@@ -18,10 +18,14 @@ from .threat_intel import run_threatfox_worker
 LOG = logging.getLogger("yankuilotl.hub.api")
 
 
-def run_retention_worker(database_url: str, stop_event: threading.Event, retention_days: int) -> None:
+def run_retention_worker(database_url: str, stop_event: threading.Event, retention_days: int,
+                         traffic_retention_days: int | None = None) -> None:
     while not stop_event.is_set():
         try:
-            removed = store.purge_expired_data(database_url, retention_days)
+            removed = store.purge_expired_data(database_url, retention_days, traffic_retention_days=traffic_retention_days)
+            if removed["traffic_events"]:
+                LOG.info("Retención de tráfico Suricata %s días: eliminados %s eventos http/dns/tls",
+                         traffic_retention_days, removed["traffic_events"])
             if removed["events"] or removed["ingest_errors"]:
                 LOG.info("Retención %s días: eliminados %s eventos y %s errores de ingesta antiguos",
                          retention_days, removed["events"], removed["ingest_errors"])
@@ -38,6 +42,12 @@ def create_app(config_path=None) -> FastAPI:
         raise ValueError("YANKUILOTL_EVENT_RETENTION_DAYS debe ser un número entero") from None
     if not 1 <= retention_days <= 3650:
         raise ValueError("YANKUILOTL_EVENT_RETENTION_DAYS debe estar entre 1 y 3650 días")
+    try:
+        traffic_retention_days = int(os.environ.get("YANKUILOTL_TRAFFIC_RETENTION_DAYS", "7"))
+    except ValueError:
+        raise ValueError("YANKUILOTL_TRAFFIC_RETENTION_DAYS debe ser un número entero") from None
+    if not 1 <= traffic_retention_days <= 3650:
+        raise ValueError("YANKUILOTL_TRAFFIC_RETENTION_DAYS debe estar entre 1 y 3650 días")
     stop_event = threading.Event()
     poller_thread = None
     threat_intel_thread = None
@@ -52,7 +62,7 @@ def create_app(config_path=None) -> FastAPI:
         poller_thread.start()
         retention_thread = threading.Thread(
             target=run_retention_worker,
-            args=(config.database_url, stop_event, retention_days),
+            args=(config.database_url, stop_event, retention_days, traffic_retention_days),
             name="event-retention", daemon=True,
         )
         retention_thread.start()
@@ -82,7 +92,8 @@ def create_app(config_path=None) -> FastAPI:
     def readyz():
         with store.connect(config.database_url) as db:
             db.execute("SELECT 1")
-        return {"status": "ok", "service": "yankuilotl-hub", "database": "ok", "event_retention_days": retention_days}
+        return {"status": "ok", "service": "yankuilotl-hub", "database": "ok", "event_retention_days": retention_days,
+                "traffic_retention_days": min(traffic_retention_days, retention_days)}
 
     @app.get("/api/v1/agents")
     def agents():
@@ -105,6 +116,15 @@ def create_app(config_path=None) -> FastAPI:
     @app.get("/api/v1/reports/summary")
     def summary(host_id: str | None = Query(default=None, min_length=1, max_length=128)):
         return store.report_summary(config.database_url, host_id=host_id)
+
+    @app.get("/api/v1/reports/saved-periods")
+    def saved_report_periods(
+        section_id: str = Query(..., min_length=1, max_length=64),
+        host_id: str | None = Query(default=None, min_length=1, max_length=128),
+    ):
+        if section_id not in store.REPORT_SECTIONS:
+            raise HTTPException(status_code=404, detail="Sección de reporte desconocida")
+        return {"periods": store.list_monthly_report_periods(config.database_url, section_id, host_id=host_id)}
 
     @app.get("/api/v1/reports/hosts/{host_id}/{period}")
     def host_monthly_report(host_id: str = Path(..., min_length=1, max_length=128), period: str = Path(..., min_length=7, max_length=7)):

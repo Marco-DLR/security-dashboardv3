@@ -344,9 +344,9 @@ def _event_id(source_id: str, file_id: str, offset: int, raw: bytes) -> str:
     return str(uuid.uuid5(EVENT_NAMESPACE, f"{source_id}:{file_id}:{offset}:{digest}"))
 
 
-def _suricata_event(log: dict[str, Any], config: AgentConfig, source: SourceConfig, event_id: str) -> dict[str, Any] | None:
+def _suricata_event(log: dict[str, Any], config: AgentConfig, source: SourceConfig, event_id: str, event_types: tuple[str, ...] = ("alert",)) -> dict[str, Any] | None:
     event_type = log.get("event_type")
-    if event_type not in {"alert", "http", "dns", "tls"}:
+    if event_type not in event_types:
         return None
     alert = log.get("alert") if isinstance(log.get("alert"), dict) else {}
     attributes: dict[str, Any] = {"app_proto": log.get("app_proto"), "alert_category": alert.get("category")}
@@ -1069,7 +1069,8 @@ class Collector:
             return None, True
         if not isinstance(record, dict):
             return None, False
-        event = _suricata_event(record, self.config, source, _event_id(source.source_id, file_id, offset, raw))
+        event_types = source.event_types or ("alert",)
+        event = _suricata_event(record, self.config, source, _event_id(source.source_id, file_id, offset, raw), event_types)
         if event:
             self.store.set_source_health(source.source_id, events_parsed=1, last_event_at=event["observed_at"])
         return event, False

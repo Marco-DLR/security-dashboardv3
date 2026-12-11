@@ -108,13 +108,43 @@ def connect(database_url: str):
     return psycopg.connect(database_url, row_factory=dict_row)
 
 
-def purge_expired_data(database_url: str, retention_days: int, *, batch_size: int = 10000) -> dict[str, int]:
-    """Delete old normalized events and rejected ingestion payloads in small committed batches."""
+SURICATA_TRAFFIC_EVENT_TYPES = ("http", "dns", "tls")
+
+
+def purge_expired_data(database_url: str, retention_days: int, *, traffic_retention_days: int | None = None,
+                       batch_size: int = 10000) -> dict[str, int]:
+    """Delete old normalized events and rejected ingestion payloads in small committed batches.
+
+    Suricata http/dns/tls events are high-volume investigation data: when traffic_retention_days is
+    shorter than retention_days they are purged on that shorter window.
+    """
     from datetime import timedelta
 
     if retention_days < 1 or batch_size < 1:
         raise ValueError("retention_days y batch_size deben ser al menos 1")
-    cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
+    if traffic_retention_days is not None and traffic_retention_days < 1:
+        raise ValueError("traffic_retention_days debe ser al menos 1")
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=retention_days)
+    deleted_traffic = 0
+    if traffic_retention_days is not None and traffic_retention_days < retention_days:
+        traffic_cutoff = now - timedelta(days=traffic_retention_days)
+        while True:
+            with connect(database_url) as db:
+                result = db.execute("""
+                    WITH expired AS (
+                        SELECT ingest_id FROM security_events
+                        WHERE event_type = ANY(%s) AND source_product='suricata'
+                          AND (observed_at < %s OR (observed_at IS NULL AND collected_at < %s))
+                        LIMIT %s
+                    )
+                    DELETE FROM security_events AS events USING expired
+                    WHERE events.ingest_id=expired.ingest_id
+                """, (list(SURICATA_TRAFFIC_EVENT_TYPES), traffic_cutoff, traffic_cutoff, batch_size))
+                batch_traffic = result.rowcount
+            deleted_traffic += batch_traffic
+            if batch_traffic < batch_size:
+                break
     deleted_events = 0
     deleted_errors = 0
     while True:
@@ -144,7 +174,7 @@ def purge_expired_data(database_url: str, retention_days: int, *, batch_size: in
         deleted_errors += batch_errors
         if batch_events < batch_size and batch_errors < batch_size:
             break
-    return {"events": deleted_events, "ingest_errors": deleted_errors}
+    return {"events": deleted_events, "traffic_events": deleted_traffic, "ingest_errors": deleted_errors}
 
 
 def initialize(database_url: str, agent_ids: tuple[str, ...]) -> None:
@@ -169,6 +199,18 @@ def get_monthly_report(database_url: str, section_id: str, period: str, *, host_
         return None
     report = row["report"]
     return report if isinstance(report, dict) else json.loads(report)
+
+
+def list_monthly_report_periods(database_url: str, section_id: str, *, host_id: str | None = None) -> list[dict[str, Any]]:
+    """Saved report months for one scope, newest first (same storage scopes as the GET endpoints)."""
+    storage_section = "host" if host_id is not None and section_id == "general" else section_id
+    storage_scope = _monthly_report_storage_scope(storage_section, host_id)
+    with connect(database_url) as db:
+        rows = db.execute(
+            "SELECT period, generated_at FROM monthly_reports WHERE section_id=%s ORDER BY period DESC LIMIT 240",
+            (storage_scope,),
+        ).fetchall()
+    return [{"period": row["period"], "generated_at": row["generated_at"].isoformat() if row["generated_at"] else None} for row in rows]
 
 
 def generate_monthly_report(database_url: str, section_id: str, period: str, *, host_id: str | None = None) -> dict[str, Any]:

@@ -17,6 +17,7 @@ kind = "network"
 product = "suricata"
 path = "/var/log/suricata/eve.json"
 format = "suricata_eve"
+event_types = ["alert"] # Agrega http, dns o tls solo durante una investigación.
 
 [[sources]]
 source_id = "crowdsec-alerts"

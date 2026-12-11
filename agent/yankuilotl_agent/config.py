@@ -16,6 +16,7 @@ class SourceConfig:
     format: str
     mount_paths: tuple[str, ...] = ()
     services: tuple[str, ...] = ()
+    event_types: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,21 @@ def load_config(path: str | Path) -> AgentConfig:
         source_id = str(item["source_id"])
         kind = str(item["kind"])
         source_format = str(item["format"])
+        if source_format == "suricata_eve":
+            event_types = item.get("event_types", ["alert"])
+            if not isinstance(event_types, list) or not event_types:
+                raise ValueError(f"event_types debe ser una lista no vacía para {source_id}")
+            if any(not isinstance(value, str) for value in event_types):
+                raise ValueError(f"event_types solo admite nombres de eventos para {source_id}")
+            if len(event_types) != len(set(event_types)):
+                raise ValueError(f"event_types no debe tener duplicados para {source_id}")
+            unsupported = set(event_types) - {"alert", "http", "dns", "tls"}
+            if unsupported:
+                raise ValueError(f"Tipos Suricata no soportados para {source_id}: {', '.join(sorted(unsupported))}")
+        else:
+            if "event_types" in item:
+                raise ValueError(f"event_types solo se permite en fuentes suricata_eve ({source_id})")
+            event_types = []
         if source_id in seen_ids:
             raise ValueError(f"source_id repetido: {source_id}")
         if source_format not in {"suricata_eve", "crowdsec_json", "auth_syslog", "web_access", "web_error", "host_telemetry", "nginx_bouncer", "crowdsec_firewall_bouncer", "ufw_rules", "dnsmasq_syslog", "crowdsec_log", "crowdsec_metadata"}:
@@ -101,6 +117,7 @@ def load_config(path: str | Path) -> AgentConfig:
             format=source_format,
             mount_paths=tuple(str(value) for value in item.get("mount_paths", ["/"])),
             services=tuple(str(value) for value in item.get("services", [])),
+            event_types=tuple(event_types),
         ))
 
     if not sources:

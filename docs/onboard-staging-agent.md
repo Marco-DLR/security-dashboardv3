@@ -11,7 +11,7 @@ Nodo piloto detectado en el tailnet: `StagingYankuilotlMV` (`sstg.tail5cb3d8.ts.
 
 ## 2. Instalar el agente en staging
 
-Transfiere el directorio `agent/` del checkout actualizado al host por un canal privado (o actualiza el checkout desde GitHub cuando los cambios estén publicados). Copia `agent/agent.staging.example.toml` como `agent.toml`. Confirma las rutas de Suricata/CrowdSec y de cada servicio disponible. Para Nginx usa `web-access` (`/var/log/nginx/access.log`) y `web-error` (`/var/log/nginx/error.log`); en Apache suelen estar bajo `/var/log/apache2/`. Caddy/Traefik deben escribir logs JSON y sus rutas se configuran en esos mismos recolectores.
+Transfiere el directorio `agent/` del checkout actualizado al host por un canal privado (o actualiza el checkout desde GitHub cuando los cambios estén publicados). Copia `agent/agent.staging.example.toml` como `agent.toml`. Suricata queda configurado para guardar únicamente alertas (`event_types = ["alert"]`); agrega `http`, `dns` o `tls` solo durante una investigación para evitar que esos eventos de volumen alto lleguen a la base central. Confirma las rutas de Suricata/CrowdSec y de cada servicio disponible. Para Nginx usa `web-access` (`/var/log/nginx/access.log`) y `web-error` (`/var/log/nginx/error.log`); en Apache suelen estar bajo `/var/log/apache2/`. Caddy/Traefik deben escribir logs JSON y sus rutas se configuran en esos mismos recolectores.
 
 En el mismo host, crea `agent.env` con el mismo valor que `YANKUILOTL_AGENT_TOKEN_STAGING` del hub, pero usando el nombre `YANKUILOTL_AGENT_TOKEN`. Genera un certificado para `sstg.tail5cb3d8.ts.net` en ese nodo Tailscale y deja el certificado y su clave disponibles para el instalador.
 

@@ -1,7 +1,7 @@
-import { CircleDashed, ListChecks, Target } from 'lucide-react';
-import { useState } from 'react';
+import { CircleDashed, FileText, ListChecks, Target } from 'lucide-react';
+import { useCallback, useState } from 'react';
 import { MonthlyReport } from '../components/MonthlyReport';
-import { HostMonthlyReport } from '../components/HostMonthlyReport';
+import { ReportDrawer } from '../components/ReportDrawer';
 import type { PlannedSource } from '../data/sources';
 import type { AgentHealth, ReportSummary, SecurityEvent } from '../types';
 
@@ -279,15 +279,21 @@ export function SourceDetail({ source, agents = [], events = [], summary, demoMo
   const Icon = source.icon;
   const available = source.implementationAvailable === true;
   const [moreOpen, setMoreOpen] = useState(false);
+  const [reportsOpen, setReportsOpen] = useState(false);
+  const closeReports = useCallback(() => setReportsOpen(false), []);
 
   return <div className="page-stack">
     <section className="welcome-row">
       <div><h1>{source.title}</h1><p>{source.description}</p></div>
-      <div className="range-chip"><CircleDashed size={15} /><span>{available ? 'Disponible para configurar' : 'Por implementar'}</span></div>
+      <div className="welcome-actions">
+        <div className="range-chip"><CircleDashed size={15} /><span>{available ? 'Disponible para configurar' : 'Por implementar'}</span></div>
+        <button className="button-secondary reports-trigger" onClick={() => setReportsOpen(true)} aria-haspopup="dialog"><FileText size={15} />Reportes</button>
+      </div>
     </section>
 
-    <MonthlyReport sectionId={source.id} hostId={selectedHostId || undefined} title={selectedHostId ? `Reporte de ${source.title} · ${selectedHostId}` : `Reporte de sección · ${source.title}`} demoMode={demoMode} />
-    {!selectedHostId && <HostMonthlyReport sectionId={source.id} sectionTitle={`Reporte de ${source.title} por servidor`} hosts={agents} demoMode={demoMode} />}
+    <ReportDrawer open={reportsOpen} title={source.title} onClose={closeReports}>
+      <MonthlyReport sectionId={source.id} sectionTitle={source.title} hosts={agents.map((agent) => agent.agent_id)} lockedHostId={selectedHostId} demoMode={demoMode} />
+    </ReportDrawer>
 
     {source.id === 'authentication' && <AuthenticationOverview source={source} agents={agents} events={events} />}
     {source.id === 'web' && summary && <WebOverview source={source} agents={agents} events={events} summary={summary} />}

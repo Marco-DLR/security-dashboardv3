@@ -36,7 +36,7 @@ sudo systemctl status yankuilotl-agent.service
 
 ## Comportamiento y límites de esta primera entrega
 
-- Suricata, `auth.log` y `syslog` se siguen incrementalmente por byte offset e identidad del archivo; las líneas incompletas se vuelven a intentar en el siguiente ciclo.
+- Suricata, `auth.log` y `syslog` se siguen incrementalmente por byte offset e identidad del archivo; las líneas incompletas se vuelven a intentar en el siguiente ciclo. Suricata solo guarda `alert` por defecto. En `suricata-eve`, `event_types` admite `alert`, `http`, `dns` y `tls`; solo los tipos habilitados se normalizan y pasan a la cola SQLite, así los demás no se envían al hub ni ocupan espacio nuevo en PostgreSQL.
 - CrowdSec se carga como JSON/JSON comprimido con límite de tamaño y deduplicación por contenido normalizado.
 - El formato `auth_syslog` parsea syslog RFC3164 e ISO de Linux. `kind = "auth"` extrae éxitos/fallos de SSH/PAM, sesiones y uso de `sudo`/`su`; `kind = "system"` conserva errores de servicios y sistema. Ajusta las rutas por distribución (`/var/log/secure` en algunas distribuciones) y configura los permisos mínimos de lectura.
 - Los formatos `web_access` y `web_error` leen Nginx/Apache en formato combinado y logs JSON comunes de Caddy/Traefik. Extraen IP, ruta sin query string, método, estado HTTP y user-agent; el recolector de errores guarda nivel y mensaje sanitizado. Configura `web-access` y `web-error` con las rutas reales del host.
@@ -50,4 +50,5 @@ sudo systemctl status yankuilotl-agent.service
 - La cola es SQLite bajo `/var/lib/yankuilotl-agent`; conserva eventos hasta que el hub confirme el cursor. Al alcanzar `max_queue_events`, elimina los eventos más antiguos y aumenta `dropped_events` en el estado de salud.
 - El límite inicial es 50 MiB por línea de Suricata/auth/syslog/web o por archivo JSON de CrowdSec. Los logs de texto `.gz` rotados se omiten; conserva los logs activos fuera de patrones comprimidos hasta añadir importación histórica.
 - `events_parsed`, `lines_read` y `parse_errors` son contadores acumulados desde que se instaló el agente. La salud indica fuentes no disponibles o registros inválidos.
+- Para investigar tráfico detallado durante un periodo, cambia temporalmente `event_types` en `agent.toml` a `event_types = ["alert", "http", "dns", "tls"]` (o añade solo los tipos necesarios) y reinicia `yankuilotl-agent.service`. Al terminar, vuelve a `["alert"]` y reinicia. El cambio solo afecta las líneas nuevas que el agente todavía no haya leído; los eventos que ya están en la cola local o en PostgreSQL se conservan y siguen su curso normal, incluida la retención PostgreSQL de 60 días. Este filtro no modifica lo que Suricata escribe en el `eve.json` local.
 - El endpoint `/healthz` no requiere autenticación y revela solo que el servicio responde. Los datos de salud y eventos sí requieren token.
