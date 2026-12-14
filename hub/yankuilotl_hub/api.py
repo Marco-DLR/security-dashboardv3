@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 from contextlib import asynccontextmanager
 
 import re
@@ -16,6 +17,7 @@ from .poller import run_poller
 from .threat_intel import run_threatfox_worker
 
 LOG = logging.getLogger("yankuilotl.hub.api")
+SUMMARY_CACHE_SECONDS = 20
 
 
 def run_retention_worker(database_url: str, stop_event: threading.Event, retention_days: int,
@@ -113,9 +115,24 @@ def create_app(config_path=None) -> FastAPI:
         next_cursor = rows[0]["ingest_id"] if latest and rows else rows[-1]["ingest_id"] if rows else after
         return {"events": rows, "next_cursor": next_cursor}
 
+    # El resumen recorre toda la tabla de eventos. Cada pestaña abierta lo pide cada 30 s;
+    # con un candado por alcance solo se calcula una vez a la vez y el resultado se reutiliza.
+    summary_cache: dict[str, tuple[float, dict]] = {}
+    summary_locks: dict[str, threading.Lock] = {}
+    summary_locks_guard = threading.Lock()
+
     @app.get("/api/v1/reports/summary")
     def summary(host_id: str | None = Query(default=None, min_length=1, max_length=128)):
-        return store.report_summary(config.database_url, host_id=host_id)
+        key = host_id or ""
+        with summary_locks_guard:
+            lock = summary_locks.setdefault(key, threading.Lock())
+        with lock:
+            cached = summary_cache.get(key)
+            if cached and time.monotonic() - cached[0] < SUMMARY_CACHE_SECONDS:
+                return cached[1]
+            result = store.report_summary(config.database_url, host_id=host_id)
+            summary_cache[key] = (time.monotonic(), result)
+            return result
 
     @app.get("/api/v1/reports/saved-periods")
     def saved_report_periods(

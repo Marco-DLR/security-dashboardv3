@@ -104,8 +104,14 @@ REPORT_SECTIONS = {
 }
 
 
-def connect(database_url: str):
-    return psycopg.connect(database_url, row_factory=dict_row)
+# Ninguna consulta debe quedarse corriendo indefinidamente: si el cliente HTTP se va,
+# PostgreSQL no se entera y la consulta sigue ocupando una conexión y CPU.
+DEFAULT_STATEMENT_TIMEOUT_MS = 60_000
+REPORT_STATEMENT_TIMEOUT_MS = 180_000
+
+
+def connect(database_url: str, *, statement_timeout_ms: int = DEFAULT_STATEMENT_TIMEOUT_MS):
+    return psycopg.connect(database_url, row_factory=dict_row, options=f"-c statement_timeout={int(statement_timeout_ms)}")
 
 
 SURICATA_TRAFFIC_EVENT_TYPES = ("http", "dns", "tls")
@@ -245,13 +251,13 @@ def generate_monthly_report(database_url: str, section_id: str, period: str, *, 
         params.append(kinds)
     elif section_id == "threat_intel":
         conditions.append("EXISTS (SELECT 1 FROM threat_indicators ti WHERE ti.provider='threatfox' AND ("
-                          "(ti.indicator_type IN ('ip','ip:port') AND (ti.value=security_events.src_ip::text OR ti.value=security_events.dest_ip::text)) OR "
+                          "(ti.indicator_type IN ('ip','ip:port') AND (ti.value=host(security_events.src_ip) OR ti.value=host(security_events.dest_ip))) OR "
                           "(ti.indicator_type IN ('domain','fqdn','url') AND ti.value=lower(trim(trailing '.' from coalesce("
                           "payload->'attributes'->>'domain', payload->'attributes'->>'request_host', "
                           "payload->'attributes'->'dns'->>'rrname', payload->'attributes'->'dns'->>'query', "
                           "payload->'attributes'->'http'->>'hostname', ''))))))")
     where_sql = " AND ".join(conditions)
-    with connect(database_url) as db:
+    with connect(database_url, statement_timeout_ms=REPORT_STATEMENT_TIMEOUT_MS) as db:
         if host_id is not None:
             registered = db.execute("SELECT agent_id FROM agents WHERE agent_id=%s", (host_id,)).fetchone()
             if registered is None:
@@ -660,6 +666,21 @@ def report_summary(database_url: str, *, host_id: str | None = None) -> dict[str
               AND nullif(payload->'attributes'->>'as_number','') IS NOT NULL
             GROUP BY as_number, as_name ORDER BY count DESC, as_number LIMIT 10
         """).fetchall()
+        # Coincidencias IOC ↔ eventos con uniones por igualdad (hash join, una pasada por tabla).
+        # Un JOIN con OR obligaba a comparar cada indicador contra cada evento.
+        db.execute("""
+            CREATE TEMP TABLE threat_hits ON COMMIT DROP AS
+            WITH ip_ti AS MATERIALIZED (
+                SELECT indicator, value FROM threat_indicators WHERE provider='threatfox' AND indicator_type IN ('ip','ip:port')
+            ), domain_ti AS MATERIALIZED (
+                SELECT indicator, value FROM threat_indicators WHERE provider='threatfox' AND indicator_type IN ('domain','fqdn','url')
+            )
+            SELECT ip_ti.indicator, e.ingest_id FROM ip_ti JOIN security_events e ON host(e.src_ip)=ip_ti.value
+            UNION
+            SELECT ip_ti.indicator, e.ingest_id FROM ip_ti JOIN security_events e ON host(e.dest_ip)=ip_ti.value
+            UNION
+            SELECT domain_ti.indicator, e.ingest_id FROM domain_ti JOIN security_events e ON lower(trim(trailing '.' from coalesce(e.payload->'attributes'->>'domain', e.payload->'attributes'->>'request_host', e.payload->'attributes'->'dns'->>'rrname', e.payload->'attributes'->'dns'->>'query', e.payload->'attributes'->'http'->>'hostname', '')))=domain_ti.value
+        """)
         threat_matches = db.execute("""
             SELECT ti.indicator, ti.indicator_type, ti.value, ti.threat_type, ti.malware,
                    ti.confidence, ti.first_seen, ti.last_seen, ti.reference,
@@ -670,12 +691,10 @@ def report_summary(database_url: str, *, host_id: str | None = None) -> dict[str
                    (array_agg(e.payload->'attributes'->>'country' ORDER BY e.observed_at DESC NULLS LAST, e.ingest_id DESC))[1] AS country,
                    (array_agg(e.payload->'attributes'->>'as_number' ORDER BY e.observed_at DESC NULLS LAST, e.ingest_id DESC))[1] AS as_number,
                    (array_agg(e.payload->'attributes'->>'as_name' ORDER BY e.observed_at DESC NULLS LAST, e.ingest_id DESC))[1] AS as_name
-            FROM threat_indicators ti
-            JOIN security_events e ON (
-                (ti.indicator_type IN ('ip','ip:port') AND (ti.value=e.src_ip::text OR ti.value=e.dest_ip::text))
-                OR (ti.indicator_type IN ('domain','fqdn','url') AND ti.value=lower(trim(trailing '.' from coalesce(e.payload->'attributes'->>'domain', e.payload->'attributes'->>'request_host', e.payload->'attributes'->'dns'->>'rrname', e.payload->'attributes'->'dns'->>'query', e.payload->'attributes'->'http'->>'hostname', ''))))
-            )
-            WHERE ti.provider='threatfox' AND (ti.first_seen IS NULL OR e.observed_at >= ti.first_seen)
+            FROM threat_hits h
+            JOIN threat_indicators ti ON ti.provider='threatfox' AND ti.indicator=h.indicator
+            JOIN security_events e ON e.ingest_id=h.ingest_id
+            WHERE (ti.first_seen IS NULL OR e.observed_at >= ti.first_seen)
             GROUP BY ti.indicator,ti.indicator_type,ti.value,ti.threat_type,ti.malware,ti.confidence,ti.first_seen,ti.last_seen,ti.reference
             ORDER BY max(e.observed_at) DESC NULLS LAST, count(DISTINCT e.ingest_id) DESC LIMIT 100
         """).fetchall()
@@ -683,10 +702,10 @@ def report_summary(database_url: str, *, host_id: str | None = None) -> dict[str
             SELECT count(DISTINCT ti.value) AS indicators,
                    count(DISTINCT e.ingest_id) AS events,
                    count(DISTINCT e.host_id) AS hosts
-            FROM threat_indicators ti JOIN security_events e ON (
-                (ti.indicator_type IN ('ip','ip:port') AND (ti.value=e.src_ip::text OR ti.value=e.dest_ip::text))
-                OR (ti.indicator_type IN ('domain','fqdn','url') AND ti.value=lower(trim(trailing '.' from coalesce(e.payload->'attributes'->>'domain', e.payload->'attributes'->>'request_host', e.payload->'attributes'->'dns'->>'rrname', e.payload->'attributes'->'dns'->>'query', e.payload->'attributes'->'http'->>'hostname', ''))))
-            ) WHERE ti.provider='threatfox' AND (ti.first_seen IS NULL OR e.observed_at >= ti.first_seen)
+            FROM threat_hits h
+            JOIN threat_indicators ti ON ti.provider='threatfox' AND ti.indicator=h.indicator
+            JOIN security_events e ON e.ingest_id=h.ingest_id
+            WHERE (ti.first_seen IS NULL OR e.observed_at >= ti.first_seen)
         """).fetchone()
     recent_critical = []
     for row in recent_critical_events:

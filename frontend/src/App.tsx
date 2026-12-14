@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Menu, RefreshCw, Shield, Wifi, WifiOff } from 'lucide-react';
 import { api } from './api';
 import { Sidebar } from './components/Sidebar';
@@ -41,7 +41,11 @@ export default function App() {
   const [hubOnline, setHubOnline] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  const refreshInFlight = useRef(false);
+  const refresh = useCallback(async (signal?: AbortSignal, fromTimer = false) => {
+    // El refresco automático no apila consultas: si la anterior sigue en curso (hub lento), se omite este ciclo.
+    if (fromTimer && refreshInFlight.current) return;
+    refreshInFlight.current = true;
     setRefreshing(true);
     try {
       const hostId = selectedHostId || undefined;
@@ -64,6 +68,7 @@ export default function App() {
       setHubOnline(false);
       setError(cause instanceof Error ? cause.message : 'No se pudieron cargar los datos del hub.');
     } finally {
+      refreshInFlight.current = false;
       setLoading(false);
       setRefreshing(false);
     }
@@ -72,7 +77,7 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
     void refresh(controller.signal);
-    const interval = window.setInterval(() => void refresh(), 30_000);
+    const interval = window.setInterval(() => void refresh(undefined, true), 30_000);
     return () => { controller.abort(); window.clearInterval(interval); };
   }, [refresh]);
 
