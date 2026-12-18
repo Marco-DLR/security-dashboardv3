@@ -5,10 +5,12 @@ import os
 import threading
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 import re
 
 from fastapi import FastAPI, HTTPException, Path, Query
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
 from . import __version__, store
@@ -18,10 +20,18 @@ from .threat_intel import run_threatfox_worker
 
 LOG = logging.getLogger("yankuilotl.hub.api")
 SUMMARY_CACHE_SECONDS = 20
+# Si aún no hay ningún resumen guardado, la petición espera a lo mucho esto antes de responder 503
+# (siempre por debajo del proxy_read_timeout de nginx, para no terminar en 504).
+SUMMARY_FIRST_WAIT_SECONDS = 25
+# Al encender el servidor el poller descarga el rezago de la noche y PostgreSQL arranca con caché fría;
+# la purga diaria espera a que eso termine para no competir por disco con el dashboard.
+RETENTION_START_DELAY_SECONDS = 10 * 60
 
 
 def run_retention_worker(database_url: str, stop_event: threading.Event, retention_days: int,
                          traffic_retention_days: int | None = None) -> None:
+    if stop_event.wait(RETENTION_START_DELAY_SECONDS):
+        return
     while not stop_event.is_set():
         try:
             removed = store.purge_expired_data(database_url, retention_days, traffic_retention_days=traffic_retention_days)
@@ -56,10 +66,52 @@ def create_app(config_path=None) -> FastAPI:
     retention_thread = None
     threatfox_auth_key = os.environ.get("YANKUILOTL_THREATFOX_AUTH_KEY", "").strip()
 
+    # El resumen recorre toda la tabla de eventos y puede tardar más que el timeout de nginx
+    # (sobre todo justo después de encender el servidor). Se calcula en segundo plano, uno a la vez
+    # por alcance, y las peticiones reciben siempre el último resultado disponible.
+    summary_cache: dict[str, tuple[float, dict]] = {}
+    summary_pending: dict[str, threading.Event] = {}
+    summary_guard = threading.Lock()
+    known_scopes = {""} | {endpoint.agent_id for endpoint in config.agents}
+
+    def compute_summary(key: str, done: threading.Event) -> None:
+        try:
+            result = jsonable_encoder(store.report_summary(config.database_url, host_id=key or None))
+            result["summary_generated_at"] = datetime.now(timezone.utc).isoformat()
+            with summary_guard:
+                summary_cache[key] = (time.monotonic(), result)
+            if key in known_scopes:
+                try:
+                    store.save_summary_cache(config.database_url, key, result)
+                except Exception:
+                    LOG.exception("No se pudo guardar el resumen calculado")
+        except Exception:
+            LOG.exception("Falló el cálculo del resumen (alcance %r)", key or "todos")
+        finally:
+            with summary_guard:
+                summary_pending.pop(key, None)
+            done.set()
+
+    def start_summary_refresh(key: str) -> threading.Event:
+        """Llamar con summary_guard tomado. Lanza el recálculo si no hay uno en curso."""
+        done = summary_pending.get(key)
+        if done is None:
+            done = summary_pending[key] = threading.Event()
+            threading.Thread(target=compute_summary, args=(key, done), name="summary-refresh", daemon=True).start()
+        return done
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         nonlocal poller_thread, threat_intel_thread, retention_thread
         store.initialize(config.database_url, tuple(endpoint.agent_id for endpoint in config.agents))
+        # Resúmenes del último encendido: se sirven de inmediato (marcados como viejos) y se recalculan.
+        try:
+            for scope, report in store.load_summary_cache(config.database_url).items():
+                summary_cache[scope] = (float("-inf"), report)
+        except Exception:
+            LOG.exception("No se pudo cargar el resumen guardado")
+        with summary_guard:
+            start_summary_refresh("")
         poller_thread = threading.Thread(target=run_poller, args=(config, stop_event), name="agent-poller", daemon=True)
         poller_thread.start()
         retention_thread = threading.Thread(
@@ -115,24 +167,24 @@ def create_app(config_path=None) -> FastAPI:
         next_cursor = rows[0]["ingest_id"] if latest and rows else rows[-1]["ingest_id"] if rows else after
         return {"events": rows, "next_cursor": next_cursor}
 
-    # El resumen recorre toda la tabla de eventos. Cada pestaña abierta lo pide cada 30 s;
-    # con un candado por alcance solo se calcula una vez a la vez y el resultado se reutiliza.
-    summary_cache: dict[str, tuple[float, dict]] = {}
-    summary_locks: dict[str, threading.Lock] = {}
-    summary_locks_guard = threading.Lock()
-
     @app.get("/api/v1/reports/summary")
     def summary(host_id: str | None = Query(default=None, min_length=1, max_length=128)):
         key = host_id or ""
-        with summary_locks_guard:
-            lock = summary_locks.setdefault(key, threading.Lock())
-        with lock:
+        with summary_guard:
             cached = summary_cache.get(key)
             if cached and time.monotonic() - cached[0] < SUMMARY_CACHE_SECONDS:
                 return cached[1]
-            result = store.report_summary(config.database_url, host_id=host_id)
-            summary_cache[key] = (time.monotonic(), result)
-            return result
+            done = start_summary_refresh(key)
+        # Nunca se hace esperar al navegador por un recálculo: se entrega el último resumen conocido.
+        if cached:
+            return cached[1]
+        if done.wait(SUMMARY_FIRST_WAIT_SECONDS):
+            with summary_guard:
+                cached = summary_cache.get(key)
+            if cached:
+                return cached[1]
+        raise HTTPException(status_code=503, detail="El resumen se está calculando; intenta de nuevo en unos segundos",
+                            headers={"Retry-After": "15"})
 
     @app.get("/api/v1/reports/saved-periods")
     def saved_report_periods(

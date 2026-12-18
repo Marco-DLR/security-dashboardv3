@@ -61,7 +61,8 @@ export default function App() {
       setFirewallEvents(demoMode ? scopedDemoEvents.filter((event) => event.payload.source.kind === 'crowdsec') : firewallEventData.events);
       setDnsEvents(demoMode ? scopedDemoEvents.filter((event) => event.payload.source.kind === 'dns') : dnsEventData.events);
       setSummary(demoMode ? withDemoSummary(reportData, selectedHostId || undefined) : reportData);
-      setSummaryQueriedAt(new Date());
+      // El hub puede entregar el último resumen guardado mientras recalcula: se muestra cuándo se calculó.
+      setSummaryQueriedAt(reportData.summary_generated_at ? new Date(reportData.summary_generated_at) : new Date());
       setError('');
     } catch (cause) {
       if (cause instanceof DOMException && cause.name === 'AbortError') return;

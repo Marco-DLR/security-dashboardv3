@@ -63,6 +63,7 @@ export type MonthlyReport = {
 };
 
 export type ReportSummary = {
+  summary_generated_at?: string;
   recent_critical_events: SecurityEvent[];
   volume_and_severity: {
     events: number;

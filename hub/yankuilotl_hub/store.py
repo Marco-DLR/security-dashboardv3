@@ -91,6 +91,13 @@ CREATE TABLE IF NOT EXISTS monthly_reports (
     report JSONB NOT NULL,
     PRIMARY KEY (section_id, period)
 );
+-- Último resumen calculado por alcance ('' = todos los hosts). Permite responder al instante
+-- tras un reinicio del servidor mientras el resumen nuevo se recalcula en segundo plano.
+CREATE TABLE IF NOT EXISTS summary_cache (
+    scope TEXT PRIMARY KEY,
+    generated_at TIMESTAMPTZ NOT NULL,
+    report JSONB NOT NULL
+);
 """
 
 REPORT_SECTIONS = {
@@ -465,6 +472,21 @@ def mark_agent(database_url: str, agent_id: str, status: str, *, health=None, er
                 last_error=excluded.last_error,
                 health=CASE WHEN excluded.health='{}'::jsonb THEN agents.health ELSE excluded.health END
         """, (agent_id, status, now, now, error, Jsonb(health or {})))
+
+
+def load_summary_cache(database_url: str) -> dict[str, dict[str, Any]]:
+    with connect(database_url) as db:
+        rows = db.execute("SELECT scope, report FROM summary_cache").fetchall()
+    return {row["scope"]: row["report"] if isinstance(row["report"], dict) else json.loads(row["report"]) for row in rows}
+
+
+def save_summary_cache(database_url: str, scope: str, report: dict[str, Any]) -> None:
+    with connect(database_url) as db:
+        db.execute(
+            "INSERT INTO summary_cache(scope, generated_at, report) VALUES(%s, now(), %s) "
+            "ON CONFLICT(scope) DO UPDATE SET generated_at=EXCLUDED.generated_at, report=EXCLUDED.report",
+            (scope, Jsonb(report)),
+        )
 
 
 def list_agents(database_url: str) -> list[dict[str, Any]]:
