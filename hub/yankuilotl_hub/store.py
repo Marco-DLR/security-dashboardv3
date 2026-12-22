@@ -622,21 +622,28 @@ def list_agents(database_url: str) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def query_events(database_url: str, *, after: int = 0, limit: int = 100, host_id=None, event_type=None, severity_lte=None, source_kind=None, latest: bool = False) -> list[dict[str, Any]]:
+def query_events(database_url: str, *, after: int = 0, limit: int = 100, host_id=None, event_type=None, severity_lte=None, source_kind=None, latest: bool = False,
+                 before: int | None = None, product_prefix: str | None = None) -> list[dict[str, Any]]:
     clauses = ["ingest_id > %s"]
     params: list[Any] = [after]
     if host_id:
         clauses.append("host_id=%s")
         params.append(host_id)
     if event_type:
-        clauses.append("event_type=%s")
-        params.append(event_type)
+        clauses.append("event_type = ANY(%s)")
+        params.append([event_type] if isinstance(event_type, str) else event_type)
     if severity_lte is not None:
         clauses.append("severity IS NOT NULL AND severity <= %s")
         params.append(severity_lte)
     if source_kind:
         clauses.append("source_kind = ANY(%s)")
         params.append(source_kind)
+    if before is not None:
+        clauses.append("ingest_id < %s")
+        params.append(before)
+    if product_prefix:
+        clauses.append("starts_with(source_product, %s)")
+        params.append(product_prefix)
     params.append(limit)
     with connect(database_url) as db:
         rows = db.execute(

@@ -1,4 +1,5 @@
-import { BarChart3, BookOpen, Boxes, LayoutDashboard, ListX, Radar } from 'lucide-react';
+import { BarChart3, BookOpen, Boxes, LayoutDashboard, ListX, Radar, ShieldAlert } from 'lucide-react';
+import { Fragment } from 'react';
 import { plannedSources } from '../data/sources';
 import type { Page } from '../types';
 
@@ -28,9 +29,12 @@ export function Sidebar({ page, onNavigate, open, onClose }: {
       </nav>
       <div className="nav-label nav-label--sources">FUENTES DE DATOS</div>
       <nav className="nav-list source-nav" aria-label="Secciones de fuentes de datos">
-        {plannedSources.map(({ id, menuLabel, icon: Icon, implementationAvailable }) => <button key={id} className={`nav-item ${page === id ? 'nav-item--active' : ''}`} onClick={() => { onNavigate(id); onClose(); }} aria-current={page === id ? 'page' : undefined}>
+        {plannedSources.map(({ id, menuLabel, icon: Icon, implementationAvailable }) => <Fragment key={id}><button className={`nav-item ${page === id ? 'nav-item--active' : ''}`} onClick={() => { onNavigate(id); onClose(); }} aria-current={page === id ? 'page' : undefined}>
           <Icon size={17} strokeWidth={1.8} /><span>{menuLabel}</span><i className={`source-nav-status ${implementationAvailable ? 'source-nav-status--available' : ''}`} aria-label={implementationAvailable ? 'Disponible para configurar' : 'Por implementar'} />
-        </button>)}
+        </button>
+        {id === 'firewall' && <button className={`nav-item ${page === 'crowdsec' ? 'nav-item--active' : ''}`} onClick={() => { onNavigate('crowdsec'); onClose(); }} aria-current={page === 'crowdsec' ? 'page' : undefined}>
+          <ShieldAlert size={17} strokeWidth={1.8} /><span>CrowdSec</span><i className="source-nav-status source-nav-status--available" aria-label="Disponible para configurar" />
+        </button>}</Fragment>)}
       </nav>
       <div className="nav-label nav-label--guide">GUÍA</div>
       <nav className="nav-list" aria-label="Guías e información">

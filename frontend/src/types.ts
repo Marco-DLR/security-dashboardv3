@@ -1,5 +1,5 @@
 export type SourcePage = 'authentication' | 'web' | 'telemetry' | 'firewall' | 'dns' | 'threat_intel';
-export type Page = 'overview' | 'events' | 'hosts' | 'reports' | 'information' | 'whitelist' | SourcePage;
+export type Page = 'overview' | 'events' | 'hosts' | 'reports' | 'information' | 'whitelist' | 'crowdsec' | SourcePage;
 
 export type AgentHealth = {
   agent_id: string;

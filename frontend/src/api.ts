@@ -20,6 +20,13 @@ async function changeWhitelist(path: string, init: RequestInit) {
 }
 
 export const api = {
+  crowdsecEvents: ({ limit, before, hostId, eventTypes }: { limit: number; before?: number; hostId?: string; eventTypes?: string[] }, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ limit: String(limit), latest: 'true', product_prefix: 'crowdsec' });
+    if (before) params.set('before', String(before));
+    if (hostId) params.set('host_id', hostId);
+    eventTypes?.forEach((type) => params.append('event_type', type));
+    return request<{ events: SecurityEvent[] }>(`/api/v1/events?${params.toString()}`, signal);
+  },
   whitelist: (signal?: AbortSignal) => request<{ entries: WhitelistEntry[] }>('/api/v1/whitelist', signal),
   addToWhitelist: (network: string, note: string) => changeWhitelist('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ network, note }) }),
   removeFromWhitelist: (network: string) => changeWhitelist(`?network=${encodeURIComponent(network)}`, { method: 'DELETE' }),

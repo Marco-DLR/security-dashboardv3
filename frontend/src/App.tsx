@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Menu, RefreshCw, Shield, Wifi, WifiOff } from 'lucide-react';
 import { api, ApiError } from './api';
 import { Sidebar } from './components/Sidebar';
+import { CrowdSec } from './pages/CrowdSec';
 import { Events } from './pages/Events';
 import { Hosts } from './pages/Hosts';
 import { Overview } from './pages/Overview';
@@ -14,7 +15,7 @@ import { demoAgents, demoEvents, withDemoSummary } from './data/demo';
 import type { AgentHealth, Page, ReportSummary, SecurityEvent } from './types';
 
 const pageTitles: Record<Page, string> = {
-  overview: 'Resumen', events: 'Eventos', hosts: 'Hosts y sensores', reports: 'Reportes', information: 'Información importante', whitelist: 'Whitelist',
+  overview: 'Resumen', events: 'Eventos', hosts: 'Hosts y sensores', reports: 'Reportes', information: 'Información importante', whitelist: 'Whitelist', crowdsec: 'CrowdSec',
   authentication: 'Autenticación y sistema', web: 'Proxy web', telemetry: 'Telemetría de hosts',
   firewall: 'Firewall y bouncers', dns: 'DNS', threat_intel: 'Inteligencia de amenazas',
 };
@@ -120,7 +121,7 @@ export default function App() {
   };
 
   // Eventos y Hosts no dependen del resumen: se muestran en cuanto el hub responde.
-  const content = page === 'whitelist' ? <Whitelist /> : summary || (hubOnline && (page === 'events' || page === 'hosts'))
+  const content = page === 'whitelist' ? <Whitelist /> : page === 'crowdsec' ? <CrowdSec hostId={selectedHostId} refreshSignal={events} /> : summary || (hubOnline && (page === 'events' || page === 'hosts'))
     ? page === 'events'
       ? <Events events={events} />
       : page === 'hosts'
@@ -143,7 +144,7 @@ export default function App() {
       {error && <div className="global-error" role="alert"><WifiOff size={16} /><span>{error} · Los datos visibles pueden estar desactualizados.</span><button onClick={() => void refresh()} className="text-button">Reintentar</button></div>}
       {demoMode && <div className="demo-banner" role="status"><span className="demo-banner-dot" /><strong>VISTA DE DEMOSTRACIÓN</strong><span>Datos ficticios para mostrar la interfaz. No se guardan en el hub.</span></div>}
       <div className="content-shell">
-        {loading && page !== 'whitelist' ? <LoadingState /> : content ?? (summaryPending ? <div className="panel fatal-state" role="status"><RefreshCw size={22} className="spin" /><strong>Calculando el resumen</strong><span>Es la primera vez que se consulta este alcance. Aparecerá aquí en cuanto esté listo; los eventos ya se pueden ver en «Eventos».</span></div> : <div className="panel fatal-state"><Wifi size={22} /><strong>No se pudieron cargar los datos</strong><span>{error || 'El hub aún no está disponible.'}</span><button className="button-primary" onClick={() => void refresh()}>Reintentar conexión</button></div>)}
+        {loading && page !== 'whitelist' && page !== 'crowdsec' ? <LoadingState /> : content ?? (summaryPending ? <div className="panel fatal-state" role="status"><RefreshCw size={22} className="spin" /><strong>Calculando el resumen</strong><span>Es la primera vez que se consulta este alcance. Aparecerá aquí en cuanto esté listo; los eventos ya se pueden ver en «Eventos».</span></div> : <div className="panel fatal-state"><Wifi size={22} /><strong>No se pudieron cargar los datos</strong><span>{error || 'El hub aún no está disponible.'}</span><button className="button-primary" onClick={() => void refresh()}>Reintentar conexión</button></div>)}
         <footer className="app-footer"><div className="footer-brand"><strong>YANKUILOTL SOC</strong><span>Datos servidos por el hub central</span></div><div className="footer-meta"><span className="footer-version">v1.0.1</span><span className="footer-credit"><span>Hecho por</span><strong>Marco de la Rosa</strong></span></div></footer>
       </div>
     </main>

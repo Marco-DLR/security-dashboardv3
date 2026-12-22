@@ -1128,8 +1128,15 @@ class Collector:
             self.store.set_source_health(source.source_id, lines_read=1)
             for index, alert in enumerate(_crowdsec_records(payload)):
                 raw = json.dumps(alert, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-                event_id = str(uuid.uuid5(EVENT_NAMESPACE, f"{source.source_id}:crowdsec:{hashlib.sha256(raw).hexdigest()}"))
-                event = _crowdsec_event(alert, self.config, source, event_id)
+                # Una alerta exportada varias veces es la misma aunque cambien otros campos del JSON.
+                identity = alert.get("uuid") or (f"{alert['id']}:{alert.get('created_at')}" if alert.get("id") is not None else None)
+                name = (f"{self.config.agent_id}:crowdsec:{identity}" if identity
+                        else f"{source.source_id}:crowdsec:{hashlib.sha256(raw).hexdigest()}")
+                event_id = str(uuid.uuid5(EVENT_NAMESPACE, name))
+                if event_id in self._recent_ids:
+                    continue
+                self._recent_ids.add(event_id)
+                event = sanitize(_crowdsec_event(alert, self.config, source, event_id))
                 self.store.add_event(event["event_id"], source.source_id, event)
                 self.store.set_source_health(source.source_id, events_parsed=1, last_event_at=event["observed_at"])
             self.store.save_checkpoint(source.source_id, path, file_id, stat.st_size)

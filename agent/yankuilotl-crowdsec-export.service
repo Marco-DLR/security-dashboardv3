@@ -1,0 +1,12 @@
+[Unit]
+Description=Exporta alertas de CrowdSec para el agente Yankuilotl
+After=crowdsec.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/yankuilotl-agent/crowdsec_export.py
+TimeoutStartSec=60s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only

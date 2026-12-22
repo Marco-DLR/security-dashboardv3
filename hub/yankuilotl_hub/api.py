@@ -184,12 +184,14 @@ def create_app(config_path=None) -> FastAPI:
         after: int = Query(default=0, ge=0),
         limit: int = Query(default=100, ge=1, le=1000),
         host_id: str | None = None,
-        event_type: str | None = None,
+        event_type: list[str] | None = Query(default=None),
         severity_lte: int | None = Query(default=None, ge=0, le=10),
         source_kind: list[str] | None = Query(default=None),
         latest: bool = False,
+        before: int | None = Query(default=None, ge=1),
+        product_prefix: str | None = Query(default=None, min_length=1, max_length=64),
     ):
-        rows = store.query_events(config.database_url, after=after, limit=limit, host_id=host_id, event_type=event_type, severity_lte=severity_lte, source_kind=source_kind, latest=latest)
+        rows = store.query_events(config.database_url, after=after, limit=limit, host_id=host_id, event_type=event_type, severity_lte=severity_lte, source_kind=source_kind, latest=latest, before=before, product_prefix=product_prefix)
         next_cursor = rows[0]["ingest_id"] if latest and rows else rows[-1]["ingest_id"] if rows else after
         return {"events": rows, "next_cursor": next_cursor}
 

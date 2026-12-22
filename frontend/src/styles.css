@@ -619,3 +619,11 @@ tbody tr:hover { background: #12222e; }
 .whitelist-message { display: flex; align-items: center; gap: 9px; padding: 11px 16px; border-bottom: 1px solid #1a2b38; color: var(--amber); font-size: 12px; line-height: 1.45; }
 .whitelist-message svg { flex: none; }
 .whitelist-message--error { color: var(--rose); }
+
+.crowdsec-row { cursor: pointer; }
+.crowdsec-detail td { padding: 14px 16px; background: #0a1722; white-space: normal; }
+.crowdsec-detail dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 18px; margin: 0; }
+.crowdsec-detail-wide { grid-column: 1 / -1; }
+.crowdsec-detail dt { color: var(--subtle); font-size: 11px; }
+.crowdsec-detail dd { margin: 3px 0 0; color: var(--text); font-size: 12px; overflow-wrap: anywhere; }
+.crowdsec-more { display: flex; justify-content: center; padding: 14px 16px; }
