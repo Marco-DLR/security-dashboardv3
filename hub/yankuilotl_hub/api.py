@@ -292,6 +292,10 @@ def create_app(config_path=None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=404 if section_id not in store.REPORT_SECTIONS else 422, detail=str(exc)) from None
 
+    @app.get("/api/v1/crowdsec/decisions")
+    def crowdsec_decisions(host_id: str | None = Query(default=None, min_length=1, max_length=128)):
+        return store.list_active_decisions(config.database_url, host_id=host_id)
+
     @app.get("/api/v1/whitelist")
     def whitelist():
         return {"entries": store.list_whitelist(config.database_url)}

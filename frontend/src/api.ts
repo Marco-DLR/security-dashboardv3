@@ -1,4 +1,4 @@
-import type { AgentHealth, MonthlyReport, ReportSummary, SecurityEvent, WhitelistEntry } from './types';
+import type { ActiveDecision, AgentHealth, MonthlyReport, ReportSummary, SecurityEvent, WhitelistEntry } from './types';
 
 export class ApiError extends Error {
   constructor(readonly status: number) {
@@ -20,6 +20,7 @@ async function changeWhitelist(path: string, init: RequestInit) {
 }
 
 export const api = {
+  activeDecisions: (hostId?: string, signal?: AbortSignal) => request<{ decisions: ActiveDecision[]; total: number; server_time: string }>(`/api/v1/crowdsec/decisions${hostId ? `?host_id=${encodeURIComponent(hostId)}` : ''}`, signal),
   crowdsecEvents: ({ limit, before, hostId, eventTypes }: { limit: number; before?: number; hostId?: string; eventTypes?: string[] }, signal?: AbortSignal) => {
     const params = new URLSearchParams({ limit: String(limit), latest: 'true', product_prefix: 'crowdsec' });
     if (before) params.set('before', String(before));

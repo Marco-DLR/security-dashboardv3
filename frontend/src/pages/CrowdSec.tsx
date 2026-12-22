@@ -1,9 +1,18 @@
 import { AlertTriangle, ChevronDown, ChevronRight, Search, ShieldAlert, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
+import { ActiveDecisions, decisionLabel } from '../components/ActiveDecisions';
+import { Remaining } from '../components/Remaining';
 import type { SecurityEvent } from '../types';
 
 const PAGE_SIZE = 100;
+
+type Tab = 'decisions' | 'alerts' | 'records';
+const tabs: Array<{ id: Tab; label: string }> = [
+  { id: 'decisions', label: 'Decisiones activas' },
+  { id: 'alerts', label: 'Alertas' },
+  { id: 'records', label: 'Todos los registros' },
+];
 
 const categories: Array<{ id: string; label: string; eventTypes?: string[] }> = [
   { id: 'all', label: 'Todos los registros' },
@@ -43,7 +52,21 @@ function formatField(key: string, value: unknown) {
 }
 
 export function CrowdSec({ hostId, refreshSignal }: { hostId: string; refreshSignal: unknown }) {
-  const [category, setCategory] = useState('all');
+  const [tab, setTab] = useState<Tab>('decisions');
+  const [activeTotal, setActiveTotal] = useState<number | null>(null);
+
+  return <div className="page-stack">
+    <section className="welcome-row"><div><h1>CrowdSec</h1><p>Bloqueos vigentes, alertas y registros individuales de CrowdSec.</p></div><div className="range-chip"><ShieldAlert size={15} /><span>{activeTotal === null ? 'Consultando decisiones' : `${activeTotal.toLocaleString('es-MX')} ${activeTotal === 1 ? 'decisión activa' : 'decisiones activas'}`}</span></div></section>
+    <section className="panel events-panel">
+      <div className="crowdsec-tabs" role="group" aria-label="Vista de CrowdSec">{tabs.map((item) => <button key={item.id} aria-pressed={tab === item.id} onClick={() => setTab(item.id)}>{item.label}</button>)}</div>
+      <div hidden={tab !== 'decisions'}><ActiveDecisions hostId={hostId} refreshSignal={refreshSignal} onTotal={setActiveTotal} /></div>
+      {tab !== 'decisions' && <Records key={tab} hostId={hostId} refreshSignal={refreshSignal} onlyAlerts={tab === 'alerts'} />}
+    </section>
+  </div>;
+}
+
+function Records({ hostId, refreshSignal, onlyAlerts }: { hostId: string; refreshSignal: unknown; onlyAlerts: boolean }) {
+  const [category, setCategory] = useState(onlyAlerts ? 'alerts' : 'all');
   const [query, setQuery] = useState('');
   const [records, setRecords] = useState<SecurityEvent[] | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -107,12 +130,10 @@ export function CrowdSec({ hostId, refreshSignal }: { hostId: string; refreshSig
       payload.attributes.scenario, payload.attributes.country, payload.attributes.as_name, payload.attributes.decision_target].join(' ').toLocaleLowerCase().includes(text));
   }, [query, records]);
 
-  return <div className="page-stack">
-    <section className="welcome-row"><div><h1>CrowdSec</h1><p>Registros individuales de alertas, decisiones, bouncers y motor de CrowdSec.</p></div><div className="range-chip"><ShieldAlert size={15} /><span>{filtered.length} de {records?.length ?? 0} registros cargados</span></div></section>
-    <section className="panel events-panel">
+  return <>
       <div className="filter-bar">
         <label className="search-field"><Search size={16} /><span className="sr-only">Buscar en los registros cargados</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar IP, escenario, país o mensaje" /></label>
-        <label className="filter-select-label"><span>Tipo de registro</span><select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}</select></label>
+        {!onlyAlerts && <label className="filter-select-label"><span>Tipo de registro</span><select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}</select></label>}
         {query && <button className="clear-filters" onClick={() => setQuery('')}><X size={14} />Limpiar</button>}
       </div>
       {error && <div className="whitelist-message whitelist-message--error" role="alert"><AlertTriangle size={15} /><span>{error}</span></div>}
@@ -121,7 +142,7 @@ export function CrowdSec({ hostId, refreshSignal }: { hostId: string; refreshSig
           : <div className="table-scroll"><table><thead><tr><th><span className="sr-only">Detalle</span></th><th>TIPO</th><th>ESCENARIO / REGISTRO</th><th>IP</th><th>DECISIÓN</th><th>HOST</th><th>FECHA</th></tr></thead><tbody>
             {filtered.map(({ event_id, observed_at, payload }) => {
               const open = openId === event_id;
-              const { decision_type: decision, action } = payload.attributes;
+              const { decision_type: decision, decision_expires_at: expiresAt, action } = payload.attributes;
               const fields = Object.entries(payload.attributes).filter(([key, value]) => value !== null && value !== '' && !hiddenFields.has(key));
               return <Fragment key={event_id}>
                 <tr className="crowdsec-row" onClick={() => setOpenId(open ? null : event_id)}>
@@ -129,7 +150,7 @@ export function CrowdSec({ hostId, refreshSignal }: { hostId: string; refreshSig
                   <td><span className={`event-type event-type--${/alert|block|error/.test(payload.event_type) ? 'alert' : 'traffic'}`}><i />{typeLabels[payload.event_type] ?? payload.event_type}</span></td>
                   <td className="rule-cell">{payload.rule_name || 'Registro sin nombre'}</td>
                   <td className="mono-cell">{payload.src_ip || '—'}</td>
-                  <td>{decision || action ? String(decision ?? action) : '—'}</td>
+                  <td className="remaining-cell">{decision ? <>{decisionLabel(String(decision))}{expiresAt ? <> · <Remaining expiresAt={String(expiresAt)} /></> : null}</> : action ? String(action) : '—'}</td>
                   <td>{payload.host.hostname}</td>
                   <td>{formatTime(observed_at)}</td>
                 </tr>
@@ -138,6 +159,6 @@ export function CrowdSec({ hostId, refreshSignal }: { hostId: string; refreshSig
             })}
           </tbody></table></div>}
       {hasMore && <div className="crowdsec-more"><button className="button-secondary" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? 'Cargando…' : 'Cargar más registros'}</button></div>}
-    </section>
-  </div>;
+      <div className="panel-footnote"><span>{filtered.length} de {records?.length ?? 0} registros cargados</span></div>
+  </>;
 }

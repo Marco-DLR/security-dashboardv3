@@ -659,6 +659,33 @@ def query_events(database_url: str, *, after: int = 0, limit: int = 100, host_id
     return result
 
 
+def list_active_decisions(database_url: str, *, host_id: str | None = None, limit: int = 500) -> dict[str, Any]:
+    """Decisiones de CrowdSec sin vencer: una por host, objetivo y acción, con el vencimiento más lejano."""
+    with connect(database_url) as db:
+        rows = db.execute("""
+            WITH active AS (
+                SELECT host_id, hostname, observed_at, ingest_id, rule_name,
+                       coalesce(payload->'attributes'->>'decision_target', host(src_ip)) AS target,
+                       payload->'attributes'->>'decision_type' AS type,
+                       payload->'attributes'->>'country' AS country, payload->'attributes'->>'as_name' AS as_name,
+                       (payload->'attributes'->>'decision_expires_at')::timestamptz AS expires_at
+                FROM security_events
+                WHERE event_type='crowdsec_alert' AND payload->'attributes'->>'decision_type' IS NOT NULL
+                  AND (%s::text IS NULL OR host_id=%s)
+            ), latest AS (
+                SELECT DISTINCT ON (host_id, target, type) *, count(*) OVER (PARTITION BY host_id, target, type) AS alerts
+                FROM active WHERE expires_at > now() AND target IS NOT NULL
+                ORDER BY host_id, target, type, expires_at DESC, ingest_id DESC
+            )
+            SELECT host_id, hostname, target, type, rule_name AS scenario, country, as_name, observed_at, expires_at, alerts,
+                   count(*) OVER () AS total
+            FROM latest ORDER BY observed_at DESC NULLS LAST, target LIMIT %s
+        """, (host_id, host_id, limit)).fetchall()
+    total = rows[0]["total"] if rows else 0
+    return {"decisions": [{key: value for key, value in row.items() if key != "total"} for row in rows], "total": total,
+            "server_time": datetime.now(timezone.utc)}
+
+
 def report_summary(database_url: str, *, host_id: str | None = None) -> dict[str, Any]:
     with connect(database_url, statement_timeout_ms=SUMMARY_STATEMENT_TIMEOUT_MS) as db:
         # Shadow the base relation for this connection so every summary query,

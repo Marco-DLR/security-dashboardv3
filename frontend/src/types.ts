@@ -62,6 +62,19 @@ export type MonthlyReport = {
   recent_events: Array<{ event_id: string; agent_id: string; host_id: string; hostname: string; observed_at: string | null; event_type: string; severity: number | null; rule_name: string | null; src_ip: string | null; attributes: Record<string, unknown> }>;
 };
 
+export type ActiveDecision = {
+  host_id: string;
+  hostname: string;
+  target: string;
+  type: string;
+  scenario: string | null;
+  country: string | null;
+  as_name: string | null;
+  observed_at: string | null;
+  expires_at: string;
+  alerts: number;
+};
+
 export type WhitelistEntry = {
   network: string;
   note: string;
