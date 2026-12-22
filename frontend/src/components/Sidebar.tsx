@@ -1,4 +1,4 @@
-import { BarChart3, BookOpen, Boxes, LayoutDashboard, Radar } from 'lucide-react';
+import { BarChart3, BookOpen, Boxes, LayoutDashboard, ListX, Radar } from 'lucide-react';
 import { plannedSources } from '../data/sources';
 import type { Page } from '../types';
 
@@ -36,6 +36,9 @@ export function Sidebar({ page, onNavigate, open, onClose }: {
       <nav className="nav-list" aria-label="Guías e información">
         <button className={`nav-item ${page === 'information' ? 'nav-item--active' : ''}`} onClick={() => { onNavigate('information'); onClose(); }} aria-current={page === 'information' ? 'page' : undefined}>
           <BookOpen size={17} strokeWidth={1.8} /><span>Información importante</span>
+        </button>
+        <button className={`nav-item ${page === 'whitelist' ? 'nav-item--active' : ''}`} onClick={() => { onNavigate('whitelist'); onClose(); }} aria-current={page === 'whitelist' ? 'page' : undefined}>
+          <ListX size={17} strokeWidth={1.8} /><span>Whitelist</span>
         </button>
       </nav>
       <div className="sidebar-bottom">

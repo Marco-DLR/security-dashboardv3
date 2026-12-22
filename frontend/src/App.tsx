@@ -7,13 +7,14 @@ import { Hosts } from './pages/Hosts';
 import { Overview } from './pages/Overview';
 import { Reports } from './pages/Reports';
 import { Information } from './pages/Information';
+import { Whitelist } from './pages/Whitelist';
 import { SourceDetail } from './pages/SourceDetail';
 import { plannedSourcesById } from './data/sources';
 import { demoAgents, demoEvents, withDemoSummary } from './data/demo';
 import type { AgentHealth, Page, ReportSummary, SecurityEvent } from './types';
 
 const pageTitles: Record<Page, string> = {
-  overview: 'Resumen', events: 'Eventos', hosts: 'Hosts y sensores', reports: 'Reportes', information: 'Información importante',
+  overview: 'Resumen', events: 'Eventos', hosts: 'Hosts y sensores', reports: 'Reportes', information: 'Información importante', whitelist: 'Whitelist',
   authentication: 'Autenticación y sistema', web: 'Proxy web', telemetry: 'Telemetría de hosts',
   firewall: 'Firewall y bouncers', dns: 'DNS', threat_intel: 'Inteligencia de amenazas',
 };
@@ -119,7 +120,7 @@ export default function App() {
   };
 
   // Eventos y Hosts no dependen del resumen: se muestran en cuanto el hub responde.
-  const content = summary || (hubOnline && (page === 'events' || page === 'hosts'))
+  const content = page === 'whitelist' ? <Whitelist /> : summary || (hubOnline && (page === 'events' || page === 'hosts'))
     ? page === 'events'
       ? <Events events={events} />
       : page === 'hosts'
@@ -138,11 +139,11 @@ export default function App() {
   return <div className="app-shell">
     <Sidebar page={page} onNavigate={setPage} open={menuOpen} onClose={() => setMenuOpen(false)} />
     <main className="main-shell">
-      <header className="topbar"><div className="topbar-left"><button className="icon-button menu-button" aria-label="Abrir menú" onClick={() => setMenuOpen(true)}><Menu size={19} /></button><div className="breadcrumb"><span>YANKUILOTL</span><b>/</b><strong>{pageTitles[page]}</strong></div></div><div className="topbar-actions">{page !== 'information' && <label className="global-host-filter"><span>Host</span><select aria-label="Filtrar todos los apartados por host" value={selectedHostId} onChange={(event) => selectHost(event.target.value)}><option value="">Todos los hosts</option>{allAgents.map((agent) => <option key={agent.agent_id} value={agent.agent_id}>{agent.agent_id}</option>)}</select></label>}<span className={`connection-state ${hubOnline ? 'connection-state--online' : ''}`} role="status"><i />{hubOnline ? 'Hub conectado' : 'Hub sin conexión'}</span><button className="refresh-button" onClick={() => void refresh()} disabled={refreshing} aria-label="Actualizar datos"><RefreshCw size={15} className={refreshing ? 'spin' : ''} /><span>{refreshing ? 'Actualizando' : 'Actualizar'}</span></button></div></header>
+      <header className="topbar"><div className="topbar-left"><button className="icon-button menu-button" aria-label="Abrir menú" onClick={() => setMenuOpen(true)}><Menu size={19} /></button><div className="breadcrumb"><span>YANKUILOTL</span><b>/</b><strong>{pageTitles[page]}</strong></div></div><div className="topbar-actions">{page !== 'information' && page !== 'whitelist' && <label className="global-host-filter"><span>Host</span><select aria-label="Filtrar todos los apartados por host" value={selectedHostId} onChange={(event) => selectHost(event.target.value)}><option value="">Todos los hosts</option>{allAgents.map((agent) => <option key={agent.agent_id} value={agent.agent_id}>{agent.agent_id}</option>)}</select></label>}<span className={`connection-state ${hubOnline ? 'connection-state--online' : ''}`} role="status"><i />{hubOnline ? 'Hub conectado' : 'Hub sin conexión'}</span><button className="refresh-button" onClick={() => void refresh()} disabled={refreshing} aria-label="Actualizar datos"><RefreshCw size={15} className={refreshing ? 'spin' : ''} /><span>{refreshing ? 'Actualizando' : 'Actualizar'}</span></button></div></header>
       {error && <div className="global-error" role="alert"><WifiOff size={16} /><span>{error} · Los datos visibles pueden estar desactualizados.</span><button onClick={() => void refresh()} className="text-button">Reintentar</button></div>}
       {demoMode && <div className="demo-banner" role="status"><span className="demo-banner-dot" /><strong>VISTA DE DEMOSTRACIÓN</strong><span>Datos ficticios para mostrar la interfaz. No se guardan en el hub.</span></div>}
       <div className="content-shell">
-        {loading ? <LoadingState /> : content ?? (summaryPending ? <div className="panel fatal-state" role="status"><RefreshCw size={22} className="spin" /><strong>Calculando el resumen</strong><span>Es la primera vez que se consulta este alcance. Aparecerá aquí en cuanto esté listo; los eventos ya se pueden ver en «Eventos».</span></div> : <div className="panel fatal-state"><Wifi size={22} /><strong>No se pudieron cargar los datos</strong><span>{error || 'El hub aún no está disponible.'}</span><button className="button-primary" onClick={() => void refresh()}>Reintentar conexión</button></div>)}
+        {loading && page !== 'whitelist' ? <LoadingState /> : content ?? (summaryPending ? <div className="panel fatal-state" role="status"><RefreshCw size={22} className="spin" /><strong>Calculando el resumen</strong><span>Es la primera vez que se consulta este alcance. Aparecerá aquí en cuanto esté listo; los eventos ya se pueden ver en «Eventos».</span></div> : <div className="panel fatal-state"><Wifi size={22} /><strong>No se pudieron cargar los datos</strong><span>{error || 'El hub aún no está disponible.'}</span><button className="button-primary" onClick={() => void refresh()}>Reintentar conexión</button></div>)}
         <footer className="app-footer"><div className="footer-brand"><strong>YANKUILOTL SOC</strong><span>Datos servidos por el hub central</span></div><div className="footer-meta"><span className="footer-version">v1.0.1</span><span className="footer-credit"><span>Hecho por</span><strong>Marco de la Rosa</strong></span></div></footer>
       </div>
     </main>

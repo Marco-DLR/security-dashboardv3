@@ -64,7 +64,7 @@ export function Information({ onNavigate }: { onNavigate: (page: Page) => void }
         <div className="information-facts">
           <div><strong>Transporte</strong><span>HTTPS con verificación TLS y acceso de red mediante Tailscale.</span></div>
           <div><strong>Credenciales</strong><span>Usa un token distinto para cada agente; guarda secretos en archivos de entorno fuera de Git.</span></div>
-          <div><strong>Retención</strong><span>El hub elimina automáticamente eventos y errores de ingesta con más de 60 días, al iniciar y cada 24 horas.</span></div>
+          <div><strong>Retención</strong><span>Alertas, errores, accesos y fallos de autenticación se guardan 60 días. El detalle rutinario (visitas web normales, telemetría y sesiones) se elimina a los 7 días y queda su conteo diario para los reportes.</span></div>
           <div><strong>Reportes guardados</strong><span>Se conservan por sección y mes. Si vencen los eventos originales, el reporte se puede consultar, pero ya no regenerar con esos datos.</span></div>
           <div><strong>Lectura de fuentes</strong><span>Los agentes procesan los archivos locales y envían eventos normalizados; el hub no necesita SSH hacia los hosts.</span></div>
         </div>

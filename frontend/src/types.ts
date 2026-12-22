@@ -1,5 +1,5 @@
 export type SourcePage = 'authentication' | 'web' | 'telemetry' | 'firewall' | 'dns' | 'threat_intel';
-export type Page = 'overview' | 'events' | 'hosts' | 'reports' | 'information' | SourcePage;
+export type Page = 'overview' | 'events' | 'hosts' | 'reports' | 'information' | 'whitelist' | SourcePage;
 
 export type AgentHealth = {
   agent_id: string;
@@ -60,6 +60,14 @@ export type MonthlyReport = {
   daily_volume: Array<{ day: string; events: number }>;
   sources: Array<{ product: string; events: number }>;
   recent_events: Array<{ event_id: string; agent_id: string; host_id: string; hostname: string; observed_at: string | null; event_type: string; severity: number | null; rule_name: string | null; src_ip: string | null; attributes: Record<string, unknown> }>;
+};
+
+export type WhitelistEntry = {
+  network: string;
+  note: string;
+  created_at: string;
+  discarded_events: number;
+  last_discarded_at: string | null;
 };
 
 export type ReportSummary = {

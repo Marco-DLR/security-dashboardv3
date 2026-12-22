@@ -613,3 +613,9 @@ tbody tr:hover { background: #12222e; }
 .ufw-host-section .panel-heading h3 { margin: 0; color: var(--text); font-size: 13px; }
 .ufw-host-section .table-scroll { margin: 0 -2px; }
 @media (max-width: 900px) { .telemetry-host-grid { grid-template-columns: 1fr; } }
+
+.whitelist-add { display: inline-flex; align-items: center; gap: 6px; }
+.whitelist-add:disabled { opacity: .5; cursor: default; }
+.whitelist-message { display: flex; align-items: center; gap: 9px; padding: 11px 16px; border-bottom: 1px solid #1a2b38; color: var(--amber); font-size: 12px; line-height: 1.45; }
+.whitelist-message svg { flex: none; }
+.whitelist-message--error { color: var(--rose); }

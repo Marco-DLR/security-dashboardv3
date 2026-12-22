@@ -1,4 +1,4 @@
-import type { AgentHealth, MonthlyReport, ReportSummary, SecurityEvent } from './types';
+import type { AgentHealth, MonthlyReport, ReportSummary, SecurityEvent, WhitelistEntry } from './types';
 
 export class ApiError extends Error {
   constructor(readonly status: number) {
@@ -12,7 +12,17 @@ async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+async function changeWhitelist(path: string, init: RequestInit) {
+  const response = await fetch(`/api/v1/whitelist${path}`, init);
+  if (response.ok) return;
+  const body = await response.json().catch(() => null) as { detail?: unknown } | null;
+  throw new Error(typeof body?.detail === 'string' ? body.detail : `Error al guardar la whitelist (${response.status})`);
+}
+
 export const api = {
+  whitelist: (signal?: AbortSignal) => request<{ entries: WhitelistEntry[] }>('/api/v1/whitelist', signal),
+  addToWhitelist: (network: string, note: string) => changeWhitelist('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ network, note }) }),
+  removeFromWhitelist: (network: string) => changeWhitelist(`?network=${encodeURIComponent(network)}`, { method: 'DELETE' }),
   agents: (signal?: AbortSignal) => request<{ agents: AgentHealth[] }>('/api/v1/agents', signal),
   events: (signal?: AbortSignal, sourceKinds?: string[], limit = 100, hostId?: string) => {
     const params = new URLSearchParams({ limit: String(limit), latest: 'true' });

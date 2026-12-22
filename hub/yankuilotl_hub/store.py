@@ -101,6 +101,28 @@ CREATE TABLE IF NOT EXISTS summary_cache (
     generated_at TIMESTAMPTZ NOT NULL,
     report JSONB NOT NULL
 );
+-- Conteo diario del detalle rutinario ya purgado: mantiene completos los reportes mensuales.
+CREATE TABLE IF NOT EXISTS event_rollups (
+    observed_at TIMESTAMPTZ NOT NULL,
+    host_id TEXT NOT NULL,
+    source_kind TEXT NOT NULL,
+    source_product TEXT NOT NULL,
+    source_stream TEXT,
+    event_type TEXT NOT NULL,
+    severity SMALLINT,
+    rule_name TEXT,
+    src_ip INET,
+    dest_ip INET,
+    n BIGINT NOT NULL,
+    UNIQUE NULLS NOT DISTINCT (observed_at, host_id, source_kind, source_product, source_stream, event_type, severity, rule_name, src_ip, dest_ip)
+);
+CREATE TABLE IF NOT EXISTS ip_whitelist (
+    network TEXT PRIMARY KEY,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    discarded_events BIGINT NOT NULL DEFAULT 0,
+    last_discarded_at TIMESTAMPTZ
+);
 """
 
 REPORT_SECTIONS = {
@@ -127,14 +149,27 @@ def connect(database_url: str, *, statement_timeout_ms: int = DEFAULT_STATEMENT_
 
 
 SURICATA_TRAFFIC_EVENT_TYPES = ("http", "dns", "tls")
+# Detalle rutinario: pasado el plazo corto solo queda su conteo diario en event_rollups.
+ROUTINE_EVENT_TYPES = ("web_request", "host_telemetry", "suricata_info", "auth_session", "crowdsec_engine_log")
+
+# Lo que cuentan los reportes: eventos vigentes (n = 1) más los conteos diarios. Conserva el nombre
+# security_events para que las condiciones de cada sección sirvan igual.
+REPORT_EVENTS = """(
+    SELECT observed_at, host_id, source_kind, source_product, source_stream, event_type, severity,
+           rule_name, src_ip, dest_ip, payload, 1::bigint AS n FROM security_events
+    UNION ALL
+    SELECT observed_at, host_id, source_kind, source_product, source_stream, event_type, severity,
+           rule_name, src_ip, dest_ip, NULL::jsonb, n FROM event_rollups
+) AS security_events"""
 
 
 def purge_expired_data(database_url: str, retention_days: int, *, traffic_retention_days: int | None = None,
                        batch_size: int = 10000) -> dict[str, int]:
     """Delete old normalized events and rejected ingestion payloads in small committed batches.
 
-    Suricata http/dns/tls events are high-volume investigation data: when traffic_retention_days is
-    shorter than retention_days they are purged on that shorter window.
+    Suricata http/dns/tls and routine events (normal web requests, telemetry, sessions...) use the
+    shorter traffic_retention_days window. Routine events leave a daily count in event_rollups, in
+    the same statement that deletes them, so monthly reports stay complete.
     """
     from datetime import timedelta
 
@@ -149,20 +184,35 @@ def purge_expired_data(database_url: str, retention_days: int, *, traffic_retent
         traffic_cutoff = now - timedelta(days=traffic_retention_days)
         while True:
             with connect(database_url) as db:
-                result = db.execute("""
+                batch_traffic = db.execute("""
                     WITH expired AS (
                         SELECT ingest_id FROM security_events
-                        WHERE event_type = ANY(%s) AND source_product='suricata'
+                        WHERE (event_type = ANY(%s) OR (event_type = ANY(%s) AND source_product='suricata')
+                               OR (event_type='crowdsec_config_snapshot' AND source_product='crowdsec_data'))
                           AND (observed_at < %s OR (observed_at IS NULL AND collected_at < %s))
                         LIMIT %s
+                    ), gone AS (
+                        DELETE FROM security_events AS events USING expired
+                        WHERE events.ingest_id=expired.ingest_id
+                        RETURNING events.*
+                    ), rolled AS (
+                        INSERT INTO event_rollups(observed_at, host_id, source_kind, source_product, source_stream,
+                                                  event_type, severity, rule_name, src_ip, dest_ip, n)
+                        SELECT date_trunc('day', observed_at, 'UTC'), host_id, source_kind, source_product, source_stream,
+                               event_type, severity, left(rule_name, 200), src_ip, dest_ip, count(*)
+                        FROM gone WHERE observed_at IS NOT NULL AND event_type <> ALL(%s)
+                        GROUP BY 1,2,3,4,5,6,7,8,9,10
+                        ON CONFLICT (observed_at, host_id, source_kind, source_product, source_stream, event_type, severity,
+                                     rule_name, src_ip, dest_ip) DO UPDATE SET n = event_rollups.n + excluded.n
                     )
-                    DELETE FROM security_events AS events USING expired
-                    WHERE events.ingest_id=expired.ingest_id
-                """, (list(SURICATA_TRAFFIC_EVENT_TYPES), traffic_cutoff, traffic_cutoff, batch_size))
-                batch_traffic = result.rowcount
+                    SELECT count(*) AS removed FROM gone
+                """, (list(ROUTINE_EVENT_TYPES), list(SURICATA_TRAFFIC_EVENT_TYPES), traffic_cutoff, traffic_cutoff,
+                      batch_size, list(SURICATA_TRAFFIC_EVENT_TYPES))).fetchone()["removed"]
             deleted_traffic += batch_traffic
             if batch_traffic < batch_size:
                 break
+    with connect(database_url) as db:
+        db.execute("DELETE FROM event_rollups WHERE observed_at < date_trunc('day', %s::timestamptz, 'UTC')", (cutoff,))
     deleted_events = 0
     deleted_errors = 0
     while True:
@@ -276,26 +326,26 @@ def generate_monthly_report(database_url: str, section_id: str, period: str, *, 
             latest_name = db.execute("SELECT hostname FROM security_events WHERE host_id=%s ORDER BY observed_at DESC NULLS LAST, ingest_id DESC LIMIT 1", (host_id,)).fetchone()
             hostname = latest_name['hostname'] if latest_name else host_id
             title = f"Reporte mensual · {hostname}" if section_id == "general" else f"{title} · {hostname}"
-        totals = db.execute(f"""SELECT count(*) AS events, count(DISTINCT host_id) AS hosts,
-            count(*) FILTER (WHERE event_type IN ('alert','crowdsec_alert','crowdsec_engine_error','authentication_failure','privilege_escalation','service_error','web_http_error','web_server_error','nginx_bouncer_block','dns_error')) AS security_alerts,
-            count(*) FILTER (WHERE severity=1) AS critical_events FROM security_events WHERE {where_sql}""", params).fetchone()
-        severities = db.execute(f"SELECT severity, count(*) AS count FROM security_events WHERE {where_sql} AND severity IS NOT NULL GROUP BY severity ORDER BY severity", params).fetchall()
-        event_types = db.execute(f"SELECT event_type, count(*) AS count FROM security_events WHERE {where_sql} GROUP BY event_type ORDER BY count DESC, event_type LIMIT 20", params).fetchall()
-        top_rules = db.execute(f"SELECT rule_name, count(*) AS count FROM security_events WHERE {where_sql} AND rule_name IS NOT NULL GROUP BY rule_name ORDER BY count DESC, rule_name LIMIT 10", params).fetchall()
-        daily = db.execute(f"SELECT date_trunc('day', observed_at)::date AS day, count(*) AS events FROM security_events WHERE {where_sql} GROUP BY day ORDER BY day", params).fetchall()
-        top_ips = db.execute(f"""SELECT ip, count(*) AS count FROM (
-            SELECT src_ip AS ip FROM security_events WHERE {where_sql} AND src_ip IS NOT NULL
-            UNION ALL SELECT dest_ip AS ip FROM security_events WHERE {where_sql} AND dest_ip IS NOT NULL
+        totals = db.execute(f"""SELECT sum(n) AS events, count(DISTINCT host_id) AS hosts,
+            sum(n) FILTER (WHERE event_type IN ('alert','crowdsec_alert','crowdsec_engine_error','authentication_failure','privilege_escalation','service_error','web_http_error','web_server_error','nginx_bouncer_block','dns_error')) AS security_alerts,
+            sum(n) FILTER (WHERE severity=1) AS critical_events FROM {REPORT_EVENTS} WHERE {where_sql}""", params).fetchone()
+        severities = db.execute(f"SELECT severity, sum(n) AS count FROM {REPORT_EVENTS} WHERE {where_sql} AND severity IS NOT NULL GROUP BY severity ORDER BY severity", params).fetchall()
+        event_types = db.execute(f"SELECT event_type, sum(n) AS count FROM {REPORT_EVENTS} WHERE {where_sql} GROUP BY event_type ORDER BY count DESC, event_type LIMIT 20", params).fetchall()
+        top_rules = db.execute(f"SELECT rule_name, sum(n) AS count FROM {REPORT_EVENTS} WHERE {where_sql} AND rule_name IS NOT NULL GROUP BY rule_name ORDER BY count DESC, rule_name LIMIT 10", params).fetchall()
+        daily = db.execute(f"SELECT date_trunc('day', observed_at)::date AS day, sum(n) AS events FROM {REPORT_EVENTS} WHERE {where_sql} GROUP BY day ORDER BY day", params).fetchall()
+        top_ips = db.execute(f"""SELECT ip, sum(n) AS count FROM (
+            SELECT src_ip AS ip, n FROM {REPORT_EVENTS} WHERE {where_sql} AND src_ip IS NOT NULL
+            UNION ALL SELECT dest_ip AS ip, n FROM {REPORT_EVENTS} WHERE {where_sql} AND dest_ip IS NOT NULL
         ) addresses GROUP BY ip ORDER BY count DESC, ip LIMIT 10""", params + params).fetchall()
         recent = db.execute(f"SELECT event_id, agent_id, host_id, hostname, observed_at, event_type, severity, rule_name, src_ip, payload FROM security_events WHERE {where_sql} ORDER BY observed_at DESC, ingest_id DESC LIMIT 20", params).fetchall()
-        product_rows = db.execute(f"SELECT source_product, count(*) AS count FROM security_events WHERE {where_sql} GROUP BY source_product ORDER BY count DESC, source_product LIMIT 10", params).fetchall()
+        product_rows = db.execute(f"SELECT source_product, sum(n) AS count FROM {REPORT_EVENTS} WHERE {where_sql} GROUP BY source_product ORDER BY count DESC, source_product LIMIT 10", params).fetchall()
     generated_at = datetime.now(timezone.utc)
     report = {
         "section_id": section_id, "title": title, "period": period,
         "starts_at": start_at.isoformat(), "ends_at": end_at.isoformat(),
         "generated_at": generated_at.isoformat(),
-        "events": int(totals["events"]), "hosts": int(totals["hosts"]),
-        "security_alerts": int(totals["security_alerts"]), "critical_events": int(totals["critical_events"]),
+        "events": int(totals["events"] or 0), "hosts": int(totals["hosts"]),
+        "security_alerts": int(totals["security_alerts"] or 0), "critical_events": int(totals["critical_events"] or 0),
         "by_severity": [{"severity": int(row["severity"]), "count": int(row["count"])} for row in severities],
         "event_types": [{"event_type": row["event_type"], "count": int(row["count"])} for row in event_types],
         "top_rules": [{"rule_name": row["rule_name"], "count": int(row["count"])} for row in top_rules],
@@ -369,9 +419,54 @@ def ignored_signature_ids() -> frozenset[str]:
     return frozenset(os.environ.get("YANKUILOTL_IGNORE_SIGNATURE_IDS", "").replace(",", " ").split())
 
 
+def normalize_whitelist_network(value: str) -> str:
+    """IP o rango CIDR en forma canónica; una IP sola se guarda sin /32 ni /128."""
+    try:
+        network = ipaddress.ip_network(value.strip(), strict=False)
+    except ValueError:
+        raise ValueError("Escribe una IP o un rango válido, por ejemplo 203.0.113.10 o 203.0.113.0/24") from None
+    # Un rango enorme (0.0.0.0/0) dejaría ciego al monitoreo por un error de captura.
+    minimum = 16 if network.version == 4 else 32
+    if network.prefixlen < minimum:
+        raise ValueError(f"El rango es demasiado amplio; usa /{minimum} o más específico")
+    return str(network.network_address) if network.prefixlen == network.max_prefixlen else str(network)
+
+
+def list_whitelist(database_url: str) -> list[dict[str, Any]]:
+    with connect(database_url) as db:
+        return [dict(row) for row in db.execute(
+            "SELECT network, note, created_at, discarded_events, last_discarded_at FROM ip_whitelist ORDER BY created_at DESC, network")]
+
+
+def add_to_whitelist(database_url: str, network: str, note: str) -> None:
+    with connect(database_url) as db:
+        db.execute("INSERT INTO ip_whitelist(network, note) VALUES(%s,%s) ON CONFLICT(network) DO UPDATE SET note=excluded.note",
+                   (normalize_whitelist_network(network), sanitize(note).strip()))
+
+
+def remove_from_whitelist(database_url: str, network: str) -> bool:
+    with connect(database_url) as db:
+        return bool(db.execute("DELETE FROM ip_whitelist WHERE network=%s", (network,)).rowcount)
+
+
+def load_whitelist(db) -> list[tuple[str, Any]]:
+    return [(row["network"], ipaddress.ip_network(row["network"])) for row in db.execute("SELECT network FROM ip_whitelist").fetchall()]
+
+
+def whitelist_match(whitelist: list[tuple[str, Any]], src_ip: Any) -> str | None:
+    """Entrada que cubre la IP de origen, o None."""
+    if not whitelist or not src_ip:
+        return None
+    address = ipaddress.ip_address(str(src_ip))
+    address = getattr(address, "ipv4_mapped", None) or address
+    return next((name for name, network in whitelist if address in network), None)
+
+
 def persist_page(database_url: str, agent_id: str, events: list[dict[str, Any]], new_cursor: int) -> None:
     ignored = ignored_signature_ids()
+    discarded: dict[str, int] = {}
     with connect(database_url) as db:
+        whitelist = load_whitelist(db)
         for item in events:
             item = sanitize(item)
             seq = int(item["seq"])
@@ -389,6 +484,9 @@ def persist_page(database_url: str, agent_id: str, events: list[dict[str, Any]],
                 """, (agent_id, seq, str(exc)[:1000], Jsonb({"raw": json.dumps(item, ensure_ascii=False)[:20000]})))
                 continue
 
+            if match := whitelist_match(whitelist, event.get("src_ip")):
+                discarded[match] = discarded.get(match, 0) + 1
+                continue
             event = refine(event, ignored)
             if event is None:
                 continue
@@ -417,6 +515,9 @@ def persist_page(database_url: str, agent_id: str, events: list[dict[str, Any]],
                     INSERT INTO ingest_errors(agent_id, agent_seq, message, payload)
                     VALUES(%s,%s,%s,%s) ON CONFLICT(agent_id, agent_seq) DO NOTHING
                 """, (agent_id, seq, sanitize(str(exc))[:1000], Jsonb({"raw": json.dumps(item, ensure_ascii=False)[:20000]})))
+        for network, count in discarded.items():
+            db.execute("UPDATE ip_whitelist SET discarded_events=discarded_events+%s, last_discarded_at=now() WHERE network=%s",
+                       (count, network))
         db.execute(
             "UPDATE agent_cursors SET last_seq=GREATEST(last_seq,%s) WHERE agent_id=%s",
             (new_cursor, agent_id),

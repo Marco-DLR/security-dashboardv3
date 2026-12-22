@@ -12,6 +12,7 @@ import re
 from fastapi import FastAPI, HTTPException, Path, Query
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from . import __version__, store
 from .config import load_config
@@ -19,6 +20,13 @@ from .poller import run_poller
 from .threat_intel import run_threatfox_worker
 
 LOG = logging.getLogger("yankuilotl.hub.api")
+
+
+class WhitelistItem(BaseModel):
+    network: str = Field(min_length=1, max_length=64)
+    note: str = Field(default="", max_length=200)
+
+
 SUMMARY_CACHE_SECONDS = 20
 # Si aún no hay ningún resumen guardado, la petición espera a lo mucho esto antes de responder 503
 # (siempre por debajo del proxy_read_timeout de nginx, para no terminar en 504).
@@ -38,7 +46,7 @@ def run_retention_worker(database_url: str, stop_event: threading.Event, retenti
         try:
             removed = store.purge_expired_data(database_url, retention_days, traffic_retention_days=traffic_retention_days)
             if removed["traffic_events"]:
-                LOG.info("Retención de tráfico Suricata %s días: eliminados %s eventos http/dns/tls",
+                LOG.info("Retención corta %s días: eliminado el detalle de %s eventos rutinarios",
                          traffic_retention_days, removed["traffic_events"])
             if removed["events"] or removed["ingest_errors"]:
                 LOG.info("Retención %s días: eliminados %s eventos y %s errores de ingesta antiguos",
@@ -281,6 +289,26 @@ def create_app(config_path=None) -> FastAPI:
             return store.generate_monthly_report(config.database_url, section_id, period)
         except ValueError as exc:
             raise HTTPException(status_code=404 if section_id not in store.REPORT_SECTIONS else 422, detail=str(exc)) from None
+
+    @app.get("/api/v1/whitelist")
+    def whitelist():
+        return {"entries": store.list_whitelist(config.database_url)}
+
+    @app.post("/api/v1/whitelist", status_code=201)
+    def add_whitelist(item: WhitelistItem):
+        try:
+            store.add_to_whitelist(config.database_url, item.network, item.note)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        LOG.info("Whitelist: se agregó %r", item.network)
+        return {"status": "ok"}
+
+    @app.delete("/api/v1/whitelist")
+    def remove_whitelist(network: str = Query(..., min_length=1, max_length=64)):
+        if not store.remove_from_whitelist(config.database_url, network):
+            raise HTTPException(status_code=404, detail="Esa IP ya no está en la whitelist")
+        LOG.info("Whitelist: se quitó %r", network)
+        return {"status": "ok"}
 
     @app.get("/api/v1/ingest-errors")
     def ingest_errors(limit: int = Query(default=100, ge=1, le=500)):

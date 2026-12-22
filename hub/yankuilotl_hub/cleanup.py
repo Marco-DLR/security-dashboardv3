@@ -22,6 +22,7 @@ def clean(database_url: str, *, apply: bool = False, batch_size: int = 2000) -> 
     seen: set[str] = set()
     total = last_id = 0
     with store.connect(database_url) as db:
+        whitelist = store.load_whitelist(db)
         max_id = db.execute("SELECT coalesce(max(ingest_id), 0) AS id FROM security_events").fetchone()["id"]
     while True:
         with store.connect(database_url) as db:
@@ -32,8 +33,9 @@ def clean(database_url: str, *, apply: bool = False, batch_size: int = 2000) -> 
             doomed = []
             for row in rows:
                 event = row["payload"]
-                refined = refine(event, ignored)
-                label = f"{event['event_type']} · {event.get('rule_name') or 'sin regla'}"
+                match = store.whitelist_match(whitelist, event.get("src_ip"))
+                refined = None if match else refine(event, ignored)
+                label = f"whitelist · {match}" if match else f"{event['event_type']} · {event.get('rule_name') or 'sin regla'}"
                 if refined is None or refined["event_id"] in seen:
                     removed[label] += 1
                     doomed.append(row["ingest_id"])
