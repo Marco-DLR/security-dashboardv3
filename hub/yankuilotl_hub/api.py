@@ -22,7 +22,9 @@ LOG = logging.getLogger("yankuilotl.hub.api")
 SUMMARY_CACHE_SECONDS = 20
 # Si aún no hay ningún resumen guardado, la petición espera a lo mucho esto antes de responder 503
 # (siempre por debajo del proxy_read_timeout de nginx, para no terminar en 504).
-SUMMARY_FIRST_WAIT_SECONDS = 25
+SUMMARY_FIRST_WAIT_SECONDS = 5
+# Tras un cálculo fallido sin resumen previo, se informa el error y no se reintenta antes de esto.
+SUMMARY_FAILURE_RETRY_SECONDS = 30
 # Al encender el servidor el poller descarga el rezago de la noche y PostgreSQL arranca con caché fría;
 # la purga diaria espera a que eso termine para no competir por disco con el dashboard.
 RETENTION_START_DELAY_SECONDS = 10 * 60
@@ -71,6 +73,7 @@ def create_app(config_path=None) -> FastAPI:
     # por alcance, y las peticiones reciben siempre el último resultado disponible.
     summary_cache: dict[str, tuple[float, dict]] = {}
     summary_pending: dict[str, threading.Event] = {}
+    summary_failed_at: dict[str, float] = {}
     summary_guard = threading.Lock()
     known_scopes = {""} | {endpoint.agent_id for endpoint in config.agents}
 
@@ -80,6 +83,7 @@ def create_app(config_path=None) -> FastAPI:
             result["summary_generated_at"] = datetime.now(timezone.utc).isoformat()
             with summary_guard:
                 summary_cache[key] = (time.monotonic(), result)
+                summary_failed_at.pop(key, None)
             if key in known_scopes:
                 try:
                     store.save_summary_cache(config.database_url, key, result)
@@ -87,6 +91,8 @@ def create_app(config_path=None) -> FastAPI:
                     LOG.exception("No se pudo guardar el resumen calculado")
         except Exception:
             LOG.exception("Falló el cálculo del resumen (alcance %r)", key or "todos")
+            with summary_guard:
+                summary_failed_at[key] = time.monotonic()
         finally:
             with summary_guard:
                 summary_pending.pop(key, None)
@@ -100,6 +106,19 @@ def create_app(config_path=None) -> FastAPI:
             threading.Thread(target=compute_summary, args=(key, done), name="summary-refresh", daemon=True).start()
         return done
 
+    def prewarm_summaries() -> None:
+        """Calcula el resumen general y luego, de uno en uno, los hosts que aún no tienen ninguno."""
+        for key in ("", *(endpoint.agent_id for endpoint in config.agents)):
+            with summary_guard:
+                if key and key in summary_cache:
+                    continue
+                done = start_summary_refresh(key)
+            while not done.wait(1):
+                if stop_event.is_set():
+                    return
+            if stop_event.is_set():
+                return
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         nonlocal poller_thread, threat_intel_thread, retention_thread
@@ -110,8 +129,7 @@ def create_app(config_path=None) -> FastAPI:
                 summary_cache[scope] = (float("-inf"), report)
         except Exception:
             LOG.exception("No se pudo cargar el resumen guardado")
-        with summary_guard:
-            start_summary_refresh("")
+        threading.Thread(target=prewarm_summaries, name="summary-prewarm", daemon=True).start()
         poller_thread = threading.Thread(target=run_poller, args=(config, stop_event), name="agent-poller", daemon=True)
         poller_thread.start()
         retention_thread = threading.Thread(
@@ -174,17 +192,20 @@ def create_app(config_path=None) -> FastAPI:
             cached = summary_cache.get(key)
             if cached and time.monotonic() - cached[0] < SUMMARY_CACHE_SECONDS:
                 return cached[1]
-            done = start_summary_refresh(key)
+            failed_at = summary_failed_at.get(key)
+            recently_failed = failed_at is not None and time.monotonic() - failed_at < SUMMARY_FAILURE_RETRY_SECONDS
+            done = None if recently_failed else start_summary_refresh(key)
         # Nunca se hace esperar al navegador por un recálculo: se entrega el último resumen conocido.
         if cached:
             return cached[1]
-        if done.wait(SUMMARY_FIRST_WAIT_SECONDS):
+        if done is None or done.wait(SUMMARY_FIRST_WAIT_SECONDS):
             with summary_guard:
                 cached = summary_cache.get(key)
             if cached:
                 return cached[1]
+            raise HTTPException(status_code=500, detail="No se pudo calcular el resumen; revisa los logs del hub")
         raise HTTPException(status_code=503, detail="El resumen se está calculando; intenta de nuevo en unos segundos",
-                            headers={"Retry-After": "15"})
+                            headers={"Retry-After": "5"})
 
     @app.get("/api/v1/reports/saved-periods")
     def saved_report_periods(

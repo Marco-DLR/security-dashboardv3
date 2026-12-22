@@ -115,6 +115,8 @@ REPORT_SECTIONS = {
 # PostgreSQL no se entera y la consulta sigue ocupando una conexión y CPU.
 DEFAULT_STATEMENT_TIMEOUT_MS = 60_000
 REPORT_STATEMENT_TIMEOUT_MS = 180_000
+# El resumen se calcula en segundo plano: ningún navegador espera por él.
+SUMMARY_STATEMENT_TIMEOUT_MS = 180_000
 
 
 def connect(database_url: str, *, statement_timeout_ms: int = DEFAULT_STATEMENT_TIMEOUT_MS):
@@ -531,7 +533,7 @@ def query_events(database_url: str, *, after: int = 0, limit: int = 100, host_id
 
 
 def report_summary(database_url: str, *, host_id: str | None = None) -> dict[str, Any]:
-    with connect(database_url) as db:
+    with connect(database_url, statement_timeout_ms=SUMMARY_STATEMENT_TIMEOUT_MS) as db:
         # Shadow the base relation for this connection so every summary query,
         # including correlations, uses the same host scope without duplicating
         # subtly different filters across the report's SQL statements.
@@ -541,6 +543,11 @@ def report_summary(database_url: str, *, host_id: str | None = None) -> dict[str
                 "SELECT * FROM public.security_events WHERE host_id=%s",
                 (host_id,),
             )
+            # La copia no hereda índices ni estadísticas. Sin ellos, cada correlación por IP
+            # recorre la copia completa por cada evento y el resumen del host no termina.
+            db.execute("CREATE INDEX ON pg_temp.security_events(src_ip, source_kind, event_type)")
+            db.execute("CREATE INDEX ON pg_temp.security_events(ingest_id)")
+            db.execute("ANALYZE pg_temp.security_events")
         totals = db.execute("""
             SELECT count(*) AS events,
                    count(*) FILTER (WHERE event_type IN ('alert','crowdsec_alert','crowdsec_engine_error','authentication_failure','privilege_escalation','service_error','web_http_error','web_server_error','nginx_bouncer_block','dns_error')) AS security_alerts,
