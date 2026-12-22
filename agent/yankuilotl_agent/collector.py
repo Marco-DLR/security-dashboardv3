@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .config import AgentConfig, SourceConfig
+from .noise import refine, sanitize
 from .storage import AgentStore
 
 LOG = logging.getLogger("yankuilotl.agent.collector")
@@ -528,6 +529,21 @@ class Collector:
         self._telemetry_due: dict[str, float] = {}
         self._telemetry_previous: dict[str, dict[str, Any]] = {}
         self._inventory_due: dict[str, float] = {}
+        self._recent_ids: set[str] = set()
+
+    def _filter(self, event: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Descarta ruido y repeticiones de la misma hora antes de ocupar la cola."""
+        if event is None:
+            return None
+        refined = refine(sanitize(event))
+        if refined is None or refined["event_id"] == event["event_id"]:
+            return refined
+        if refined["event_id"] in self._recent_ids:
+            return None
+        if len(self._recent_ids) >= 50_000:
+            self._recent_ids.clear()  # El hub también ignora repeticiones; aquí solo se ahorra trabajo.
+        self._recent_ids.add(refined["event_id"])
+        return refined
 
     def run_forever(self, stop_event) -> None:
         while not stop_event.is_set():
@@ -812,6 +828,7 @@ class Collector:
                         break
                     end = stream.tell()
                     event, parse_error = _auth_syslog_event(raw, self.config, source, file_id, start)
+                    event = self._filter(event)
                     had_error = had_error or parse_error
                     self.store.save_checkpoint(source.source_id, path, file_id, end)
                     self.store.set_source_health(source.source_id, lines_read=1)
@@ -859,6 +876,7 @@ class Collector:
                         break
                     end = stream.tell()
                     event, parse_error = self._parse_dnsmasq_line(raw, source, file_id, start)
+                    event = self._filter(event)
                     self.store.save_checkpoint(source.source_id, path, file_id, end)
                     self.store.set_source_health(source.source_id, lines_read=1)
                     if parse_error:
@@ -992,6 +1010,7 @@ class Collector:
                         break
                     end = stream.tell()
                     event, parse_error = self._parse_web_line(raw, source, file_id, start)
+                    event = self._filter(event)
                     had_error = had_error or parse_error
                     self.store.save_checkpoint(source.source_id, path, file_id, end)
                     self.store.set_source_health(source.source_id, lines_read=1)
@@ -1045,6 +1064,7 @@ class Collector:
                     try:
                         line = raw.decode("utf-8").rstrip("\r\n")
                         event = _bouncer_event(line, self.config, source, _event_id(source.source_id, file_id, start, raw))
+                        event = self._filter(event)
                     except UnicodeDecodeError:
                         event, had_error = None, True
                     self.store.save_checkpoint(source.source_id, path, file_id, end)
@@ -1071,6 +1091,7 @@ class Collector:
             return None, False
         event_types = source.event_types or ("alert",)
         event = _suricata_event(record, self.config, source, _event_id(source.source_id, file_id, offset, raw), event_types)
+        event = self._filter(event)
         if event:
             self.store.set_source_health(source.source_id, events_parsed=1, last_event_at=event["observed_at"])
         return event, False
@@ -1151,6 +1172,7 @@ class Collector:
                         break
                     end = stream.tell()
                     event, parse_error = self._parse_crowdsec_log_line(raw, source, file_id, start)
+                    event = self._filter(event)
                     self.store.save_checkpoint(source.source_id, path, file_id, end)
                     self.store.set_source_health(source.source_id, lines_read=1)
                     if parse_error:
@@ -1266,7 +1288,12 @@ class Collector:
                     "size_bytes": size,
                     "modified_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
                 })
-            fingerprint_data = json.dumps(entries, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            # La base de datos de CrowdSec cambia de tamaño y fecha cada minuto: ahí solo importa
+            # que aparezcan o desaparezcan archivos. SQLite crea y borra -wal/-shm/-journal todo el tiempo.
+            relevant = entries if source.product != "crowdsec_data" else [
+                {"path": item["path"], "type": item["type"]} for item in entries
+                if not item["path"].endswith(("-wal", "-shm", "-journal"))]
+            fingerprint_data = json.dumps(relevant, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
             fingerprint = hashlib.sha256(fingerprint_data.encode("utf-8")).hexdigest()
         except OSError as exc:
             self.store.set_source_health(source.source_id, status="degraded", message=f"No se pudo inspeccionar CrowdSec: {str(exc)[:300]}")

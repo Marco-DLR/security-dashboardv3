@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import ipaddress
+import os
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
@@ -9,6 +10,8 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+
+from .noise import refine, sanitize
 
 
 SCHEMA = """
@@ -218,8 +221,7 @@ def get_monthly_report(database_url: str, section_id: str, period: str, *, host_
 
 def list_monthly_report_periods(database_url: str, section_id: str, *, host_id: str | None = None) -> list[dict[str, Any]]:
     """Saved report months for one scope, newest first (same storage scopes as the GET endpoints)."""
-    storage_section = "host" if host_id is not None and section_id == "general" else section_id
-    storage_scope = _monthly_report_storage_scope(storage_section, host_id)
+    storage_scope = _monthly_report_storage_scope(section_id, host_id)
     with connect(database_url) as db:
         rows = db.execute(
             "SELECT period, generated_at FROM monthly_reports WHERE section_id=%s ORDER BY period DESC LIMIT 240",
@@ -362,9 +364,16 @@ def get_cursor(database_url: str, agent_id: str) -> int:
         return int(row["last_seq"]) if row else 0
 
 
+def ignored_signature_ids() -> frozenset[str]:
+    """SIDs de Suricata que se descartan por ser falsos positivos en este entorno (separados por coma)."""
+    return frozenset(os.environ.get("YANKUILOTL_IGNORE_SIGNATURE_IDS", "").replace(",", " ").split())
+
+
 def persist_page(database_url: str, agent_id: str, events: list[dict[str, Any]], new_cursor: int) -> None:
+    ignored = ignored_signature_ids()
     with connect(database_url) as db:
         for item in events:
+            item = sanitize(item)
             seq = int(item["seq"])
             event = item["event"]
             try:
@@ -377,11 +386,18 @@ def persist_page(database_url: str, agent_id: str, events: list[dict[str, Any]],
                 db.execute("""
                     INSERT INTO ingest_errors(agent_id, agent_seq, message, payload)
                     VALUES(%s,%s,%s,%s) ON CONFLICT(agent_id, agent_seq) DO NOTHING
-                """, (agent_id, seq, str(exc)[:1000], Jsonb(item)))
+                """, (agent_id, seq, str(exc)[:1000], Jsonb({"raw": json.dumps(item, ensure_ascii=False)[:20000]})))
                 continue
 
+            event = refine(event, ignored)
+            if event is None:
+                continue
+            host, source = event["host"], event["source"]
             try:
-                db.execute("""
+                # Savepoint por evento: uno que PostgreSQL rechace se aparta en ingest_errors. Si tumbara
+                # la página, el cursor no avanzaría y el agente quedaría bloqueado para siempre.
+                with db.transaction():
+                    db.execute("""
                     INSERT INTO security_events(
                         event_id, agent_id, host_id, hostname, observed_at, collected_at,
                         source_kind, source_product, source_stream, event_type, severity,
@@ -396,8 +412,11 @@ def persist_page(database_url: str, agent_id: str, events: list[dict[str, Any]],
                     event.get("src_port"), event.get("dest_ip"), event.get("dest_port"), event.get("protocol"),
                     event.get("rule_id"), event.get("rule_name"), Jsonb(event),
                 ))
-            except psycopg.Error:
-                raise
+            except (psycopg.DataError, psycopg.IntegrityError, psycopg.errors.ProgramLimitExceeded) as exc:
+                db.execute("""
+                    INSERT INTO ingest_errors(agent_id, agent_seq, message, payload)
+                    VALUES(%s,%s,%s,%s) ON CONFLICT(agent_id, agent_seq) DO NOTHING
+                """, (agent_id, seq, sanitize(str(exc))[:1000], Jsonb({"raw": json.dumps(item, ensure_ascii=False)[:20000]})))
         db.execute(
             "UPDATE agent_cursors SET last_seq=GREATEST(last_seq,%s) WHERE agent_id=%s",
             (new_cursor, agent_id),

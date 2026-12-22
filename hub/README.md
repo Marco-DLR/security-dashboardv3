@@ -49,3 +49,14 @@ Para usar el proxy Tailscale del hub, inicia con los dos archivos Compose:
 ```sh
 docker compose -f docker-compose.yml -f docker-compose.tailnet.yml up -d
 ```
+
+## Limpieza de ruido histórico
+
+El hub filtra el ruido al ingerir. Para aplicar el mismo filtro a lo ya guardado (primero sin `--apply`, que solo informa; el borrado es irreversible):
+
+```sh
+docker compose exec hub python -m yankuilotl_hub.cleanup
+docker compose exec hub python -m yankuilotl_hub.cleanup --apply
+```
+
+`YANKUILOTL_IGNORE_SIGNATURE_IDS` en `.env` descarta además los SID de Suricata que sean falsos positivos en tu entorno.

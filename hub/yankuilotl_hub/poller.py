@@ -88,10 +88,10 @@ def run_poller(config, stop_event) -> None:
                     store.mark_agent(config.database_url, endpoint.agent_id, "degraded", error=str(exc)[:1000])
                 except Exception:
                     LOG.exception("No se pudo guardar el estado del agente %s", endpoint.agent_id)
-            except Exception:
+            except Exception as exc:
                 LOG.exception("Error inesperado consultando agente %s", endpoint.agent_id)
                 try:
-                    store.mark_agent(config.database_url, endpoint.agent_id, "degraded", error="Error inesperado del hub")
+                    store.mark_agent(config.database_url, endpoint.agent_id, "degraded", error=f"Error inesperado del hub ({type(exc).__name__}); revisa los logs del hub")
                 except Exception:
                     LOG.exception("No se pudo guardar el estado del agente %s", endpoint.agent_id)
         stop_event.wait(config.poll_interval_seconds)

@@ -163,6 +163,16 @@ class AgentStore:
         with self._lock, self._connect() as db:
             excess = int(db.execute("SELECT MAX(COUNT(*)-?, 0) FROM events", (self.max_queue_events,)).fetchone()[0])
             if excess:
-                db.execute("DELETE FROM events WHERE seq IN (SELECT seq FROM events ORDER BY seq LIMIT ?)", (excess,))
+                # Margen del 5 % para no ordenar la cola en cada ciclo. Primero sale el tráfico rutinario:
+                # una alerta de la madrugada vale más que una petición web normal reciente.
+                excess = min(excess + self.max_queue_events // 20, excess + self.max_queue_events - 1)
+                db.execute("""
+                    DELETE FROM events WHERE seq IN (
+                        SELECT seq FROM events ORDER BY
+                            json_extract(payload, '$.event_type') NOT IN
+                                ('web_request','http','dns','tls','dns_query','dns_response','host_telemetry'),
+                            seq
+                        LIMIT ?)
+                """, (excess,))
                 db.execute("UPDATE agent_stats SET value=value+? WHERE name='dropped_events'", (excess,))
             return excess

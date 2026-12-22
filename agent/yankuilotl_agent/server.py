@@ -26,7 +26,7 @@ def make_server(config, store):
             return True
 
         def _json(self, status: int, value):
-            body = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            body = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8", "replace")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))

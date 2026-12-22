@@ -220,7 +220,7 @@ def create_app(config_path=None) -> FastAPI:
     def host_monthly_report(host_id: str = Path(..., min_length=1, max_length=128), period: str = Path(..., min_length=7, max_length=7)):
         if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):
             raise HTTPException(status_code=422, detail="El periodo debe tener formato YYYY-MM")
-        report = store.get_monthly_report(config.database_url, "host", period, host_id=host_id)
+        report = store.get_monthly_report(config.database_url, "general", period, host_id=host_id)
         if report is None:
             raise HTTPException(status_code=404, detail="Aún no se ha generado el reporte de este servidor para este mes")
         return report
@@ -230,7 +230,7 @@ def create_app(config_path=None) -> FastAPI:
         if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period):
             raise HTTPException(status_code=422, detail="El periodo debe tener formato YYYY-MM")
         try:
-            return store.generate_monthly_report(config.database_url, "host", period, host_id=host_id)
+            return store.generate_monthly_report(config.database_url, "general", period, host_id=host_id)
         except ValueError as exc:
             raise HTTPException(status_code=404 if "no está registrado" in str(exc) else 422, detail=str(exc)) from None
 
